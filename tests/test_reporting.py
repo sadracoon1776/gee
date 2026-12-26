@@ -22,7 +22,7 @@ def test_report_adds_time_series_and_quality_metrics():
     ]
     report = build_detailed_report(items)
 
-    assert report["report_version"] == 2
+    assert report["report_version"] == 3
     assert report["summary"]["observation_count"] == 2
     assert report["summary"]["duration_seconds"] == 2.0
     assert report["summary"]["average_observations_per_second"] == 1.0
@@ -66,3 +66,21 @@ def test_report_redacts_additional_common_identifier_aliases():
         "channel": 11,
     })
     assert clean == {"channel": 11}
+
+
+def test_report_pseudonymizes_ids_and_redacts_cellular_identity():
+    item = observation(
+        "2026-12-26T12:00:00+00:00",
+        source="302-720:cell-123:area-77",
+        technology="cellular",
+        rssi=None,
+        metadata={"rat": "LTE", "mcc": "302", "mnc": "720", "cell_id": "cell-123", "tac": "77"},
+    )
+    report = build_detailed_report([item])
+    rendered = report["observations"][0]
+    serialized = str(report)
+    assert rendered["sensor_id"].startswith("sensor-")
+    assert rendered["source_id"].startswith("source-")
+    assert "cell-123" not in serialized
+    assert "302-720" not in serialized
+    assert report["privacy"]["identifier_pseudonymization"] == "enabled"
