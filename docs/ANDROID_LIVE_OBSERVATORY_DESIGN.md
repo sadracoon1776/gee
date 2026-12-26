@@ -3,6 +3,20 @@
 **Status:** Proposed architecture; not yet implemented or field-verified.  
 **Target:** Android phone. **Initial scope:** Multiple independent, receive-only adapters feeding one local evidence system.
 
+## User goals
+
+The project owner wants GEE to help people detect, assess, and respond to suspected hostile collection or interference while protecting their own devices and supporting authorized cybersecurity work. The intended product goals are:
+
+1. Observe cellular, Wi-Fi, Bluetooth LE, and optional SDR metadata through supported receiver integrations.
+2. Give users a clear, evidence-based view of suspicious patterns without presenting an anomaly as proof of an attack.
+3. Provide a rapid **Protect My Phone** workflow that helps users isolate their own device, explains which radios remain active, and verifies the state the Android platform exposes.
+4. Include an **Active Response / Transmit** capability for authenticated alerts and harmless diagnostics to receivers the user owns or is explicitly authorized to test.
+5. Confirm receipt where the protocol supports acknowledgement, and keep a local audit record of each authorized transmission.
+6. Keep evidence local by default, avoid automatic export or cloud upload, and provide user-controlled deletion.
+7. Support defensive cybersecurity without retaliatory interference with third-party networks or devices.
+
+These are product goals, not claims that the current app implements them. Each capability remains subject to platform, hardware, permission, and legal constraints.
+
 ## Product decisions
 
 1. Android is the scanner host and supplies the scanner's location.
