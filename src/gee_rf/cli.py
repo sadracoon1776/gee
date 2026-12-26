@@ -5,6 +5,7 @@ import argparse
 import json
 import sqlite3
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from .ingest import iter_jsonl
@@ -32,9 +33,45 @@ def main(argv: list[str] | None = None) -> int:
     ingest.add_argument("input", help="JSONL file path, or - for stdin")
     ingest.add_argument("--db", required=True, help="local SQLite database path")
 
+    summarize = sub.add_parser(
+        "summarize-db",
+        help="summarize stored observations in fixed UTC time windows",
+    )
+    summarize.add_argument("--db", required=True, help="local SQLite database path")
+    summarize.add_argument("--window-seconds", type=int, default=60)
+    summarize.add_argument("--since", help="inclusive ISO-8601 timestamp with timezone")
+    summarize.add_argument("--until", help="inclusive ISO-8601 timestamp with timezone")
+    summarize.add_argument(
+        "--technology", choices=("cellular", "wifi", "bluetooth", "unknown")
+    )
+
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "summarize-db":
+            def parse_filter(value: str | None):
+                if value is None:
+                    return None
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    raise ValueError("time filters must include a timezone")
+                return parsed
+
+            with ObservationStore(args.db) as store:
+                windows = list(store.iter_window_summaries(
+                    args.window_seconds,
+                    since=parse_filter(args.since),
+                    until=parse_filter(args.until),
+                    technology=args.technology,
+                ))
+            print(json.dumps({
+                "mode": "receive_only_aggregate_summary",
+                "window_count": len(windows),
+                "windows": windows,
+                "privacy": "aggregate output excludes sensor/source identifiers and raw metadata",
+            }, indent=2))
+            return 0
+
         if args.command == "ingest":
             if args.input == "-":
                 inserted_source = iter_jsonl(sys.stdin)
