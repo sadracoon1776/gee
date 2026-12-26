@@ -4,10 +4,10 @@ GEE is a receive-only analysis toolkit for organizing nearby radio observations 
 
 ## Safety boundary
 
-- **Receive-only:** this project does not transmit, jam, impersonate, probe, flood, or deauthenticate devices or networks.
+- **Receive-only acquisition:** GEE does not generate RF/network traffic, jam, impersonate, probe, flood, or deauthenticate devices or networks. Continuous acquisition belongs in supported, lawful receive-only scanner adapters.
 - **Metadata only:** do not collect message contents, call contents, subscriber identifiers, or application payloads.
 - **No certainty claims:** an anomaly score is a lead for investigation, not proof of an IMSI catcher or malicious operator.
-- **Privacy:** avoid retaining raw device addresses. Use rotating pseudonyms at the sensor edge where possible.
+- **Privacy:** avoid retaining raw device addresses. Use rotating pseudonyms at the sensor edge where possible. Exported analysis reports redact common endpoint and subscriber identifier fields by default.
 
 ## Current capabilities
 
@@ -15,7 +15,10 @@ GEE is a receive-only analysis toolkit for organizing nearby radio observations 
 - Classify cellular infrastructure, cellular handsets (when explicitly identified by a trusted scanner), Wi-Fi access points, Bluetooth devices, and unknown RF emitters.
 - Flag cellular observations with suspicious combinations such as unexpected network identity changes, unusually strong cells, missing/weak security metadata, unexpected location-area changes, and abrupt cell identity churn.
 - Correlate time-series observations to estimate whether a signal source is stationary or moving. This is a heuristic, not a vehicle identification system.
-- Produce JSON reports and human-readable summaries.
+- Produce detailed JSON reports with observation time range, sample interval and average observation rate, per-technology and per-sensor counts, signal-strength statistics, metadata-field coverage, data-quality indicators, cellular findings, and mobility assessments.
+- Redact common endpoint identifiers (including MAC/BSSID, IP/host, SSID, subscriber/device IDs, and personal device names) from report metadata by default. This is key-name based; inspect exports before sharing because identifiers embedded in arbitrary free text cannot be reliably detected.
+
+The reported observation rate is a rate of scanner-supplied records, **not** RF airtime, network throughput, or transmitted packets. GEE deliberately does not add a traffic generator: that would change the receive-only purpose and safety boundary of this project.
 
 ## Android live observatory design
 
@@ -35,13 +38,13 @@ python -m pip install -e ".[dev]"
 gee analyze examples/sample_observations.jsonl --json-out report.json
 ```
 
-Input is one JSON object per line. See [docs/OBSERVATION_SCHEMA.md](docs/OBSERVATION_SCHEMA.md).
+Input is one JSON object per line. See [docs/OBSERVATION_SCHEMA.md](docs/OBSERVATION_SCHEMA.md). The JSON report is privacy-redacted by default; raw captures should remain local and be reviewed before sharing.
 
 ## Important limitations
 
 A passive receiver generally cannot prove that a tower is genuine from signal strength or broadcast metadata alone. Stronger evidence requires independently trusted operator/network data, repeat observations, and corroboration. GPS/RSSI movement estimates are affected by multipath, antenna orientation, terrain, and sensor movement.
 
-GEE currently analyzes imported metadata; it does not configure SDR hardware or perform live cellular protocol decoding. Add hardware adapters only if they remain receive-only, avoid subscriber/payload collection, and comply with local law.
+GEE currently analyzes imported metadata; it does not configure SDR hardware or perform live cellular protocol decoding. Add hardware adapters only if they remain receive-only, avoid subscriber/payload collection, and comply with local law. Report metrics describe the observations supplied by the scanner; they do not establish emitter identity, RF throughput, or malicious intent.
 
 ## Development
 
