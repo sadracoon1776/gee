@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.telephony.*
 import android.view.Gravity
 import android.view.ViewGroup
@@ -140,7 +141,7 @@ class MainActivity : ComponentActivity() {
 
                 override fun onError(errorCode: Int, detail: Throwable?) {
                     val fallback = try { tm.allCellInfo ?: emptyList() } catch (_: SecurityException) { emptyList() }
-                    if (fallback.isNotEmpty()) renderResults(fallback)
+                    if (fallback.isNotEmpty()) renderResults(fallback, "cached fallback after refresh error")
                     else finishScan(
                         "Android could not provide a cell snapshot.\nError code: $errorCode\n" +
                             (detail?.localizedMessage ?: "No additional detail.") +
@@ -155,14 +156,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun renderResults(cells: List<CellInfo>) {
+    private fun renderResults(cells: List<CellInfo>, scanSource: String = "refresh callback") {
         val time = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(Date())
         val sb = StringBuilder()
-        val csv = StringBuilder("scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level\n")
+        val csv = StringBuilder("scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level,signal_value,signal_measurement_type,observed_at,cell_age_ms,scan_source\n")
         val plmns = mutableSetOf<String>()
         var saw2g = false
 
         sb.append("SCAN COMPLETE\nTime: ").append(time)
+            .append("\nSource: ").append(scanSource)
             .append("\nCells reported: ").append(cells.size).append("\n\n")
 
         if (cells.isEmpty()) {
@@ -182,7 +184,8 @@ class MainActivity : ComponentActivity() {
             sb.append("Area code: ").append(record.area).append("\n")
             sb.append("PCI / PSC: ").append(record.pci).append("\n")
             sb.append("Channel: ").append(record.channel).append("\n")
-            sb.append("Signal: ").append(record.dbm).append(" dBm (level ").append(record.level).append(")\n\n")
+            sb.append("Signal: ").append(record.signalValue).append(" (").append(record.signalType).append(", level ").append(record.level).append(")\n")
+            sb.append("Observation age: ").append(record.ageMs).append(" ms; source: ").append(scanSource).append("\n\n")
 
             csv.append(csvEscape(time)).append(",")
                 .append(csvEscape(record.radio)).append(",")
@@ -192,8 +195,13 @@ class MainActivity : ComponentActivity() {
                 .append(csvEscape(record.area)).append(",")
                 .append(csvEscape(record.pci)).append(",")
                 .append(csvEscape(record.channel)).append(",")
-                .append(record.dbm).append(",")
-                .append(record.level).append("\n")
+                .append(if (record.signalType == "RSSI") record.signalValue else "").append(",")
+                .append(record.level).append(",")
+                .append(csvEscape(record.signalValue)).append(",")
+                .append(csvEscape(record.signalType)).append(",")
+                .append(csvEscape(record.observedAt)).append(",")
+                .append(record.ageMs).append(",")
+                .append(csvEscape(scanSource)).append("\n")
         }
 
         sb.append("REVIEW NOTES\n")
@@ -214,7 +222,8 @@ class MainActivity : ComponentActivity() {
     private data class CellRecord(
         val radio: String, val registered: Boolean, val plmn: String,
         val cellId: String, val area: String, val pci: String,
-        val channel: String, val dbm: Int, val level: Int
+        val channel: String, val signalValue: String, val signalType: String,
+        val level: Int, val observedAt: String, val ageMs: Long
     )
 
     private fun describeCell(cell: CellInfo): CellRecord {
@@ -231,51 +240,66 @@ class MainActivity : ComponentActivity() {
                 radio = "LTE"
                 val id = cell.cellIdentity
                 plmn = joinPlmn(id.mccString, id.mncString)
-                cellId = id.ci.toString()
-                area = id.tac.toString()
-                pci = id.pci.toString()
-                channel = id.earfcn.toString()
+                cellId = available(id.ci)
+                area = available(id.tac)
+                pci = available(id.pci)
+                channel = available(id.earfcn)
             }
             is CellInfoNr -> {
                 radio = "NR (5G)"
                 val id = cell.cellIdentity as CellIdentityNr
                 plmn = joinPlmn(id.mccString, id.mncString)
-                cellId = id.nci.toString()
-                area = id.tac.toString()
-                pci = id.pci.toString()
-                channel = id.nrarfcn.toString()
+                cellId = available(id.nci)
+                area = available(id.tac)
+                pci = available(id.pci)
+                channel = available(id.nrarfcn)
             }
             is CellInfoWcdma -> {
                 radio = "WCDMA"
                 val id = cell.cellIdentity
                 plmn = joinPlmn(id.mccString, id.mncString)
-                cellId = id.cid.toString()
-                area = id.lac.toString()
-                pci = id.psc.toString()
-                channel = id.uarfcn.toString()
+                cellId = available(id.cid)
+                area = available(id.lac)
+                pci = available(id.psc)
+                channel = available(id.uarfcn)
             }
             is CellInfoGsm -> {
                 radio = "GSM"
                 val id = cell.cellIdentity
                 plmn = joinPlmn(id.mccString, id.mncString)
-                cellId = id.cid.toString()
-                area = id.lac.toString()
-                pci = id.bsic.toString()
-                channel = id.arfcn.toString()
+                cellId = available(id.cid)
+                area = available(id.lac)
+                pci = available(id.bsic)
+                channel = available(id.arfcn)
             }
             is CellInfoCdma -> {
                 radio = "CDMA"
                 val id = cell.cellIdentity
-                cellId = id.basestationId.toString()
-                area = "Network ${id.networkId} / System ${id.systemId}"
+                cellId = available(id.basestationId)
+                area = "Network ${available(id.networkId)} / System ${available(id.systemId)}"
             }
         }
 
+        val signalType = when (radio) {
+            "GSM" -> "RSSI"
+            "LTE" -> "RSRP"
+            "NR (5G)" -> "SS-RSRP"
+            "WCDMA" -> "RSCP"
+            "CDMA" -> "CDMA_dBm"
+            else -> "UNKNOWN"
+        }
+        val signalValue = if (signal.dbm == CellInfo.UNAVAILABLE) "Unavailable" else signal.dbm.toString()
+        val ageMs = (SystemClock.elapsedRealtime() - cell.timestampMillis).coerceAtLeast(0L)
+        val observedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US)
+            .format(Date(System.currentTimeMillis() - ageMs))
         return CellRecord(
             radio, cell.isRegistered, plmn, cellId, area, pci, channel,
-            signal.dbm, signal.level
+            signalValue, signalType, signal.level, observedAt, ageMs
         )
     }
+
+    private fun available(value: Int): String =
+        if (value == CellInfo.UNAVAILABLE) "Unavailable" else value.toString()
 
     private fun joinPlmn(mcc: String?, mnc: String?): String {
         if (mcc.isNullOrBlank() || mnc.isNullOrBlank()) return ""
