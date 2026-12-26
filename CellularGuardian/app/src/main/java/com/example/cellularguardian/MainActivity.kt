@@ -24,7 +24,6 @@ class MainActivity : Activity() {
     private lateinit var scanButton: Button
     private lateinit var exportButton: Button
     private lateinit var historyButton: Button
-    private var latestCsv: String = "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level\n"
     private val prefs by lazy { getSharedPreferences("guardian_local", Context.MODE_PRIVATE) }
 
     private val permissionLauncher =
@@ -39,7 +38,8 @@ class MainActivity : Activity() {
     private val exportLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
             if (uri != null) {
-                contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(latestCsv) }
+                val history = prefs.getString("history_csv", "") ?: ""
+                contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(history) }
                 showMessage(output.text.toString() + "\n\nCSV export saved.")
             }
         }
@@ -204,11 +204,10 @@ class MainActivity : Activity() {
         sb.append("• This snapshot cannot confirm or rule out an IMSI catcher or jammer.\n")
         sb.append("\nPrivacy: records are stored locally on this device. No network upload is performed.")
 
-        latestCsv = csv.toString()
         val old = prefs.getString("history_csv", "") ?: ""
-        val combined = (old + csv.toString().substringAfter('\n')).lines().takeLast(1001).joinToString("\n")
+        val combined = ScanHistoryCsv.append(old, csv.toString())
         prefs.edit().putString("history_csv", combined).apply()
-        exportButton.isEnabled = true
+        exportButton.isEnabled = combined.isNotBlank()
         finishScan(sb.toString())
     }
 
