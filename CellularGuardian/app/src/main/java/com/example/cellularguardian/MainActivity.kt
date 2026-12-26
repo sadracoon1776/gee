@@ -81,7 +81,7 @@ class MainActivity : Activity() {
         }
         exportButton = Button(this).apply {
             text = "EXPORT SCAN HISTORY CSV"
-            isEnabled = false
+            isEnabled = !(prefs.getString("history_csv", "") ?: "").isBlank()
             setOnClickListener { exportLauncher.launch("cellular_guardian_history.csv") }
         }
         historyButton = Button(this).apply {
