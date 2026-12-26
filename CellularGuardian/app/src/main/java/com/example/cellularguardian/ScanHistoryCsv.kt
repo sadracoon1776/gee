@@ -6,7 +6,7 @@ package com.example.cellularguardian
  */
 internal object ScanHistoryCsv {
     const val HEADER =
-        "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level"
+        "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level,signal_value,signal_measurement_type,observed_at,cell_age_ms,scan_source"
 
     fun append(history: String, scanCsv: String, maxRows: Int = 1000): String {
         require(maxRows > 0) { "maxRows must be positive" }
