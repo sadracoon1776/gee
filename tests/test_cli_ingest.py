@@ -32,3 +32,27 @@ def test_ingest_cli_reports_malformed_line(tmp_path, capsys):
     assert "line 1:" in capsys.readouterr().err
     with ObservationStore(database) as store:
         assert store.count() == 0
+
+def test_summarize_db_cli_emits_aggregate_windows(tmp_path, capsys):
+    database = tmp_path / "observations.sqlite3"
+    with ObservationStore(database) as store:
+        store.add_many([
+            __import__("gee_rf.analyzer", fromlist=["Observation"]).Observation(
+                timestamp=datetime(2026, 12, 26, 12, 0, second, tzinfo=timezone.utc),
+                sensor_id="sensor-private",
+                source_id=f"source-private-{second}",
+                technology="wifi",
+                rssi_dbm=-60.0 + second,
+                metadata={"device_name": "private"},
+            )
+            for second in (0, 1, 61)
+        ])
+
+    assert main(["summarize-db", "--db", str(database), "--window-seconds", "60"]) == 0
+    output = capsys.readouterr().out
+    assert '"window_count": 2' in output
+    assert '"observation_count": 2' in output
+    assert "sensor-private" not in output
+    assert "source-private" not in output
+    assert "device_name" not in output
+
