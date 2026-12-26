@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: gee-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python:
     name: Python tests
