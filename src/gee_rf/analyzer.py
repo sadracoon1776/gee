@@ -1,0 +1,264 @@
+"""Receive-only RF metadata classification and anomaly scoring.
+
+Scores are heuristic indicators for analyst review, never proof of malicious activity.
+No active probing, transmission, subscriber identity processing, or payload inspection
+is implemented here.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from math import hypot
+from typing import Any, Iterable
+
+
+@dataclass
+class Observation:
+    timestamp: datetime
+    sensor_id: str
+    source_id: str
+    technology: str
+    rssi_dbm: float | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    bearing_deg: float | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "Observation":
+        stamp = raw.get("timestamp")
+        if not isinstance(stamp, str):
+            raise ValueError("timestamp must be an ISO-8601 string")
+        try:
+            parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"invalid timestamp: {stamp}") from exc
+        if parsed.tzinfo is None:
+            raise ValueError("timestamp must include a timezone")
+        technology = str(raw.get("technology", "unknown")).lower()
+        if technology not in {"cellular", "wifi", "bluetooth", "unknown"}:
+            technology = "unknown"
+        metadata = raw.get("metadata") or {}
+        if not isinstance(metadata, dict):
+            raise ValueError("metadata must be an object")
+        return cls(
+            timestamp=parsed.astimezone(timezone.utc),
+            sensor_id=str(raw.get("sensor_id", "unknown")),
+            source_id=str(raw.get("source_id", "unknown")),
+            technology=technology,
+            rssi_dbm=_optional_float(raw.get("rssi_dbm")),
+            latitude=_optional_float(raw.get("latitude")),
+            longitude=_optional_float(raw.get("longitude")),
+            bearing_deg=_optional_float(raw.get("bearing_deg")),
+            metadata=metadata,
+        )
+
+
+def _optional_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def classify(obs: Observation) -> str:
+    """Classify the observed emitter family from scanner-supplied metadata."""
+    if obs.technology == "cellular":
+        kind = str(obs.metadata.get("kind", "")).lower()
+        if kind in {"handset", "ue", "mobile"}:
+            return "cellular_handset"
+        return "cellular_infrastructure"
+    if obs.technology == "wifi":
+        return "wifi_access_point"
+    if obs.technology == "bluetooth":
+        return "bluetooth_device"
+    hint = str(obs.metadata.get("device_class", "")).lower()
+    if hint in {"vehicle", "car", "moving_platform"}:
+        return "possible_vehicle_emitter"
+    if hint in {"computer", "pc", "laptop"}:
+        return "computer_or_wifi_client"
+    return "unknown_rf_emitter"
+
+
+def _cell_identity(obs: Observation) -> tuple[str, str, str, str] | None:
+    m = obs.metadata
+    fields = (m.get("mcc"), m.get("mnc"), m.get("tac", m.get("lac")), m.get("cell_id"))
+    if any(value is None for value in fields):
+        return None
+    return tuple(str(value) for value in fields)  # type: ignore[return-value]
+
+
+def analyze_cellular(observations: Iterable[Observation]) -> list[dict[str, Any]]:
+    """Score suspicious cell metadata patterns across observations.
+
+    The rules deliberately require combinations of indicators. RSSI alone never
+    produces a high-risk finding because legitimate nearby macro/small cells can
+    be very strong.
+    """
+    cells = [o for o in observations if o.technology == "cellular"]
+    findings: list[dict[str, Any]] = []
+    by_sensor: dict[str, list[Observation]] = defaultdict(list)
+    for obs in cells:
+        by_sensor[obs.sensor_id].append(obs)
+
+    for sensor_id, items in by_sensor.items():
+        items.sort(key=lambda o: o.timestamp)
+        seen_networks: set[tuple[str, str]] = set()
+        seen_cells: set[tuple[str, str, str, str]] = set()
+        for obs in items:
+            m = obs.metadata
+            score = 0
+            reasons: list[str] = []
+            identity = _cell_identity(obs)
+            network = (str(m.get("mcc", "")), str(m.get("mnc", "")))
+
+            if network != ("", "") and seen_networks and network not in seen_networks:
+                score += 15
+                reasons.append("network identity changed during this sensor session")
+            if network != ("", ""):
+                seen_networks.add(network)
+
+            if identity and seen_cells and identity not in seen_cells:
+                # Identity churn is a weak signal by itself; normal handovers occur.
+                score += 5
+                reasons.append("new cell identity observed; normal handover is possible")
+            if identity:
+                seen_cells.add(identity)
+
+            rat = str(m.get("rat", "")).upper()
+            encryption = str(m.get("encryption", "")).upper()
+            if rat in {"GSM", "2G", "GPRS", "EDGE"}:
+                score += 10
+                reasons.append("legacy 2G radio technology observed; downgrade context matters")
+            if encryption in {"NONE", "A5/0", "CLEAR", "UNKNOWN"}:
+                score += 15
+                reasons.append("security/encryption metadata is absent, unknown, or indicates clear radio")
+
+            if obs.rssi_dbm is not None and obs.rssi_dbm >= -45:
+                score += 5
+                reasons.append("unusually strong received signal; proximity alone is not proof")
+
+            if m.get("operator_name") in (None, ""):
+                score += 3
+                reasons.append("operator name missing from scanner metadata")
+
+            score = min(score, 100)
+            if score >= 15:
+                findings.append({
+                    "sensor_id": sensor_id,
+                    "timestamp": obs.timestamp.isoformat(),
+                    "source_id": obs.source_id,
+                    "classification": "cellular_infrastructure",
+                    "risk_score": score,
+                    "level": _level(score),
+                    "cell_identity": list(identity) if identity else None,
+                    "rat": rat or None,
+                    "reasons": reasons,
+                    "caveat": "Heuristic only. Verify against trusted operator data; this is not proof of an IMSI catcher.",
+                })
+    return findings
+
+
+def _level(score: int) -> str:
+    if score >= 60:
+        return "high"
+    if score >= 30:
+        return "medium"
+    return "low"
+
+
+def mobility_summary(observations: Iterable[Observation]) -> list[dict[str, Any]]:
+    """Estimate apparent mobility from repeated sensor-position/RSSI samples.
+
+    Position deltas describe sensor movement, not emitter movement. Emitter motion
+    is only labeled as a candidate when bearings are available and vary over time;
+    RSSI-only changes are explicitly treated as inconclusive.
+    """
+    grouped: dict[tuple[str, str], list[Observation]] = defaultdict(list)
+    for obs in observations:
+        grouped[(obs.sensor_id, obs.source_id)].append(obs)
+
+    results = []
+    for (sensor_id, source_id), items in grouped.items():
+        items.sort(key=lambda o: o.timestamp)
+        if len(items) < 2:
+            continue
+        bearings = [o.bearing_deg for o in items if o.bearing_deg is not None]
+        rssis = [o.rssi_dbm for o in items if o.rssi_dbm is not None]
+        sensor_positions = [
+            (o.latitude, o.longitude) for o in items
+            if o.latitude is not None and o.longitude is not None
+        ]
+        bearing_span = _angular_span(bearings) if len(bearings) >= 2 else None
+        rssi_span = max(rssis) - min(rssis) if len(rssis) >= 2 else None
+        sensor_moved = False
+        if len(sensor_positions) >= 2:
+            sensor_moved = hypot(
+                sensor_positions[-1][0] - sensor_positions[0][0],
+                sensor_positions[-1][1] - sensor_positions[0][1],
+            ) > 0.0001
+
+        if bearing_span is not None and bearing_span >= 20 and not sensor_moved:
+            motion = "possible_moving_emitter"
+            confidence = "low"
+            explanation = "bearing changed while sensor coordinates remained stable; multipath can mimic motion"
+        elif sensor_moved:
+            motion = "inconclusive_sensor_or_emitter_motion"
+            confidence = "low"
+            explanation = "sensor position changed; emitter motion cannot be isolated from this data"
+        elif rssi_span is not None and rssi_span >= 15:
+            motion = "inconclusive_signal_variation"
+            confidence = "low"
+            explanation = "RSSI varied; obstruction, fading, antenna orientation, or motion may explain it"
+        else:
+            motion = "no_motion_evidence"
+            confidence = "low"
+            explanation = "insufficient directional evidence to infer movement"
+
+        results.append({
+            "sensor_id": sensor_id,
+            "source_id": source_id,
+            "samples": len(items),
+            "motion": motion,
+            "confidence": confidence,
+            "bearing_span_deg": round(bearing_span, 1) if bearing_span is not None else None,
+            "rssi_span_db": round(rssi_span, 1) if rssi_span is not None else None,
+            "explanation": explanation,
+        })
+    return results
+
+
+def _angular_span(values: list[float]) -> float:
+    normalized = sorted(v % 360 for v in values)
+    if len(normalized) < 2:
+        return 0.0
+    gaps = [normalized[i + 1] - normalized[i] for i in range(len(normalized) - 1)]
+    gaps.append(normalized[0] + 360 - normalized[-1])
+    return 360 - max(gaps)
+
+
+def build_report(observations: list[Observation]) -> dict[str, Any]:
+    counts: dict[str, int] = defaultdict(int)
+    for obs in observations:
+        counts[classify(obs)] += 1
+    return {
+        "summary": {
+            "observation_count": len(observations),
+            "classification_counts": dict(sorted(counts.items())),
+            "mode": "passive_metadata_analysis",
+        },
+        "cellular_findings": analyze_cellular(observations),
+        "mobility": mobility_summary(observations),
+        "observations": [
+            {
+                **asdict(o),
+                "timestamp": o.timestamp.isoformat(),
+                "classification": classify(o),
+            }
+            for o in observations
+        ],
+        "disclaimer": "Findings are heuristic. No result proves a fake tower, vehicle, or malicious activity.",
+    }
