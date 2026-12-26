@@ -15,6 +15,7 @@ GEE is a receive-only analysis toolkit for organizing nearby radio observations 
 - Incrementally parse JSONL input and report malformed record line numbers.
 - Persist observations locally in an indexed SQLite database using the standard library. The ingestion command consumes the input iterator directly, without first loading the full capture into RAM.
 - Retrieve stored observations in timestamp order with time-range, technology, and row-limit filters.
+- Aggregate stored observations directly in SQLite into UTC time windows, with per-technology counts, sensor counts, and RSSI statistics; aggregate output excludes sensor/source identifiers and raw metadata.
 - Classify cellular infrastructure, cellular handsets (when explicitly identified by a trusted scanner), Wi-Fi access points, Bluetooth devices, and unknown RF emitters.
 - Flag cellular observations with suspicious combinations such as unexpected network identity changes, unusually strong cells, missing/weak security metadata, unexpected location-area changes, and abrupt cell identity churn.
 - Correlate time-series observations to estimate whether a signal source is stationary or moving. This is a heuristic, not a vehicle identification system.
@@ -47,6 +48,9 @@ gee analyze examples/sample_observations.jsonl --json-out report.json
 gee ingest examples/sample_observations.jsonl --db observations.sqlite3
 # Or read a scanner's JSONL output from standard input:
 scanner-command | gee ingest - --db observations.sqlite3
+
+# Aggregate the stored history without loading observations into Python:
+gee summarize-db --db observations.sqlite3 --window-seconds 60
 ```
 
 The database is local and contains timestamps, local sensor labels, pseudonymous source labels, optional sensor coordinates, and scanner metadata. Protect it as sensitive data. See [docs/LOCAL_STORE.md](docs/LOCAL_STORE.md) for the Python API and [docs/OBSERVATION_SCHEMA.md](docs/OBSERVATION_SCHEMA.md) for the input schema.
@@ -57,7 +61,7 @@ The JSON report is privacy-redacted by default; raw captures and local databases
 
 A passive receiver generally cannot prove that a tower is genuine from signal strength or broadcast metadata alone. Stronger evidence requires independently trusted operator/network data, repeat observations, and corroboration. GPS/RSSI movement estimates are affected by multipath, antenna orientation, terrain, and sensor movement.
 
-The new SQLite ingestion path is incremental, but the existing full-report and anomaly-analysis functions still materialize their selected observations in memory. The store is the persistence foundation; bounded-memory aggregate analysis is a separate follow-up.
+The SQLite ingestion path is incremental. The `summarize-db` command performs grouped time-window aggregation inside SQLite and does not load underlying observations into Python; it does collect the smaller aggregate result set for JSON output. The existing detailed report and anomaly-analysis functions still materialize their selected observations in memory.
 
 GEE currently analyzes imported metadata; it does not configure SDR hardware or perform live cellular protocol decoding. Add hardware adapters only if they remain receive-only, avoid subscriber/payload collection, and comply with local law. Report metrics describe the observations supplied by the scanner; they do not establish emitter identity, RF throughput, or malicious intent.
 
