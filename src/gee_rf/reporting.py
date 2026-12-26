@@ -106,6 +106,10 @@ def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
         rendered["sensor_id"] = sensor_ids[original.sensor_id]
         rendered["source_id"] = source_ids[original.source_id]
         rendered["metadata"] = sanitize_metadata(original.metadata)
+        # Precise sensor coordinates are useful locally but should not appear in
+        # a shareable report by default.
+        rendered["latitude"] = None
+        rendered["longitude"] = None
 
     for finding in report.get("cellular_findings", []):
         finding["sensor_id"] = sensor_ids.get(finding.get("sensor_id"), _pseudonym("sensor", finding.get("sensor_id")))
@@ -122,6 +126,7 @@ def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
             "subscriber/device identifiers", "MAC/BSSID and Bluetooth addresses",
             "IP addresses and hostnames", "SSID and personal device names",
             "cell identity, PLMN, tracking/location area identifiers",
+            "precise sensor coordinates",
         ],
         "note": (
             "Sensor and source IDs are one-way pseudonyms in this report. Raw identifiers "
