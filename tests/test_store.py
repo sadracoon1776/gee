@@ -94,3 +94,20 @@ def test_window_summaries_empty_store_returns_no_rows():
     with ObservationStore(":memory:") as store:
         assert list(store.iter_window_summaries(60)) == []
 
+
+
+def test_window_summaries_floor_negative_unix_epochs():
+    with ObservationStore(":memory:") as store:
+        before_epoch = obs(0)
+        before_epoch.timestamp = datetime(1969, 12, 31, 23, 59, 30, tzinfo=timezone.utc)
+        boundary = obs(1)
+        boundary.timestamp = datetime(1969, 12, 31, 23, 59, 0, tzinfo=timezone.utc)
+        earlier = obs(2)
+        earlier.timestamp = datetime(1969, 12, 31, 23, 58, 59, tzinfo=timezone.utc)
+        store.add_many([before_epoch, boundary, earlier])
+
+        rows = list(store.iter_window_summaries(60))
+        assert [(row["window_start"], row["observation_count"]) for row in rows] == [
+            ("1969-12-31T23:58:00+00:00", 1),
+            ("1969-12-31T23:59:00+00:00", 2),
+        ]
