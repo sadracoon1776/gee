@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from .ingest import iter_jsonl
+from .ingest import iter_android_csv, iter_jsonl
 from .reporting import build_detailed_report
 from .store import ObservationStore
 
@@ -32,6 +32,10 @@ def main(argv: list[str] | None = None) -> int:
     ingest = sub.add_parser("ingest", help="append receive-only JSONL observations to local SQLite")
     ingest.add_argument("input", help="JSONL file path, or - for stdin")
     ingest.add_argument("--db", required=True, help="local SQLite database path")
+    ingest.add_argument(
+        "--format", choices=("jsonl", "android-csv"), default="jsonl",
+        help="input format (android-csv imports Cellular Guardian scan history)",
+    )
 
     summarize = sub.add_parser(
         "summarize-db",
@@ -73,14 +77,15 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "ingest":
+            iterator = iter_android_csv if args.format == "android-csv" else iter_jsonl
             if args.input == "-":
-                inserted_source = iter_jsonl(sys.stdin)
+                inserted_source = iterator(sys.stdin)
                 with ObservationStore(args.db) as store:
                     inserted = store.add_many(inserted_source)
                     total = store.count()
             else:
-                with Path(args.input).open("r", encoding="utf-8") as source:
-                    inserted_source = iter_jsonl(source)
+                with Path(args.input).open("r", encoding="utf-8", newline="") as source:
+                    inserted_source = iterator(source)
                     with ObservationStore(args.db) as store:
                         inserted = store.add_many(inserted_source)
                         total = store.count()
