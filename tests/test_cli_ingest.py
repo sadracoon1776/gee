@@ -63,9 +63,9 @@ def test_ingest_cli_imports_android_csv_into_local_store(tmp_path, capsys):
     source = tmp_path / "cellular-history.csv"
     database = tmp_path / "observations.sqlite3"
     source.write_text(
-        "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level\\n"
-        '"2026-12-26T12:00:00-0500","LTE",true,"302-720","12345","77","10","66586",-83,3\\n'
-        '"2026-12-26T12:00:01-0500","NR (5G)",false,"302-720","67890","77","20","635334",-91,2\\n',
+        "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level\n"
+        '"2026-12-26T12:00:00-0500","LTE",true,"302-720","12345","77","10","66586",-83,3\n'
+        '"2026-12-26T12:00:01-0500","NR (5G)",false,"302-720","67890","77","20","635334",-91,2\n',
         encoding="utf-8",
     )
 
