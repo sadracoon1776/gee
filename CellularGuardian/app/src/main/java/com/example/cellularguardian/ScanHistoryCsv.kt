@@ -10,6 +10,29 @@ internal object ScanHistoryCsv {
     private const val LEGACY_HEADER =
         "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level"
 
+    fun malformedRowCount(history: String): Int {
+        val lines = history.lineSequence().filter { it.isNotBlank() }.toList()
+        val data = if (lines.firstOrNull() == HEADER || lines.firstOrNull() == LEGACY_HEADER) lines.drop(1) else lines
+        return data.count { csvFieldCount(it) !in setOf(10, 15) }
+    }
+
+    private fun csvFieldCount(line: String): Int {
+        var fields = 1
+        var quoted = false
+        var index = 0
+        while (index < line.length) {
+            when (line[index]) {
+                '"' -> {
+                    if (quoted && index + 1 < line.length && line[index + 1] == '"') index++
+                    else quoted = !quoted
+                }
+                ',' -> if (!quoted) fields++
+            }
+            index++
+        }
+        return if (quoted) -1 else fields
+    }
+
     fun append(history: String, scanCsv: String, maxRows: Int = 1000): String {
         require(maxRows > 0) { "maxRows must be positive" }
 
