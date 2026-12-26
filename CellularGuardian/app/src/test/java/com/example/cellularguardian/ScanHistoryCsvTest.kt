@@ -1,6 +1,7 @@
 package com.example.cellularguardian
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScanHistoryCsvTest {
@@ -63,6 +64,6 @@ class ScanHistoryCsvTest {
 
         assertEquals(1, ScanHistoryCsv.malformedRowCount(history))
         val repaired = ScanHistoryCsv.append(history, "$header\nnew-row\n")
-        assert(repaired.contains(validLegacyRow))
-        assert(repaired.contains(malformed))
+        assertTrue(repaired.contains(validLegacyRow))
+        assertTrue(repaired.contains(malformed))
     }
