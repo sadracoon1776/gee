@@ -1,0 +1,4 @@
+{"timestamp":"2026-12-26T12:00:00Z","sensor_id":"field-unit-1","source_id":"cell-a7","technology":"cellular","rssi_dbm":-54,"latitude":44.30,"longitude":-78.32,"metadata":{"rat":"LTE","mcc":"302","mnc":"720","tac":"1234","cell_id":"987654","pci":211,"encryption":"LTE","operator_name":"Example Mobile"}}
+{"timestamp":"2026-12-26T12:00:02Z","sensor_id":"field-unit-1","source_id":"wifi-b2","technology":"wifi","rssi_dbm":-68,"metadata":{"channel":6,"security":"WPA2"}}
+{"timestamp":"2026-12-26T12:00:04Z","sensor_id":"field-unit-1","source_id":"bt-c9","technology":"bluetooth","rssi_dbm":-77,"metadata":{"address_pseudonym":"rotating-bt-id"}}
+{"timestamp":"2026-12-26T12:00:06Z","sensor_id":"field-unit-1","source_id":"cell-suspect","technology":"cellular","rssi_dbm":-41,"metadata":{"rat":"GSM","mcc":"001","mnc":"01","encryption":"NONE"}}
