@@ -53,3 +53,16 @@ def test_detailed_report_keeps_non_identifying_radio_metadata():
 
     assert report["observations"][0]["metadata"] == {"rat": "LTE", "channel": 6}
     assert report["privacy"]["report_metadata_redaction"] == "enabled"
+
+
+def test_report_redacts_additional_common_identifier_aliases():
+    clean = sanitize_metadata({
+        "mac_address": "00:11:22:33:44:55",
+        "bt_address": "AA:BB:CC:DD:EE:FF",
+        "hardware_address": "00:00:00:00:00:00",
+        "serial_number": "device-serial",
+        "network_name": "private-network",
+        "ipaddr": "192.0.2.1",
+        "channel": 11,
+    })
+    assert clean == {"channel": 11}
