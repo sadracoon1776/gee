@@ -17,6 +17,12 @@ GEE is a receive-only analysis toolkit for organizing nearby radio observations 
 - Correlate time-series observations to estimate whether a signal source is stationary or moving. This is a heuristic, not a vehicle identification system.
 - Produce JSON reports and human-readable summaries.
 
+## Android live observatory design
+
+The proposed Android architecture uses multiple independent receiver adapters (cellular metadata, Wi-Fi, Bluetooth LE, and optional USB-OTG SDR) feeding one normalized observation pipeline and a local Room/SQLite evidence store. Evidence remains on-device; the Android design has no automatic export or cloud upload. A **Clear Records** action requires explicit confirmation before transactional deletion.
+
+See [docs/ANDROID_LIVE_OBSERVATORY_DESIGN.md](docs/ANDROID_LIVE_OBSERVATORY_DESIGN.md) for the proposed architecture, location semantics, privacy constraints, and implementation sequence. This is a design document, not an implemented or field-verified feature.
+
 ## Install
 
 ```bash
