@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from math import hypot
+from math import hypot, isfinite
 from typing import Any, Iterable
 
 
@@ -39,29 +39,46 @@ class Observation:
         technology = str(raw.get("technology", "unknown")).lower()
         if technology not in {"cellular", "wifi", "bluetooth", "unknown"}:
             technology = "unknown"
-        metadata = raw.get("metadata") or {}
+        metadata = raw.get("metadata", {})
+        if metadata is None:
+            metadata = {}
         if not isinstance(metadata, dict):
             raise ValueError("metadata must be an object")
+        latitude = _optional_float(raw.get("latitude"), "latitude")
+        longitude = _optional_float(raw.get("longitude"), "longitude")
+        bearing = _optional_float(raw.get("bearing_deg"), "bearing_deg")
+        if latitude is not None and not -90 <= latitude <= 90:
+            raise ValueError("latitude must be between -90 and 90")
+        if longitude is not None and not -180 <= longitude <= 180:
+            raise ValueError("longitude must be between -180 and 180")
+        if bearing is not None and not 0 <= bearing < 360:
+            raise ValueError("bearing_deg must be between 0 (inclusive) and 360 (exclusive)")
         return cls(
             timestamp=parsed.astimezone(timezone.utc),
             sensor_id=str(raw.get("sensor_id", "unknown")),
             source_id=str(raw.get("source_id", "unknown")),
             technology=technology,
-            rssi_dbm=_optional_float(raw.get("rssi_dbm")),
-            latitude=_optional_float(raw.get("latitude")),
-            longitude=_optional_float(raw.get("longitude")),
-            bearing_deg=_optional_float(raw.get("bearing_deg")),
+            rssi_dbm=_optional_float(raw.get("rssi_dbm"), "rssi_dbm"),
+            latitude=latitude,
+            longitude=longitude,
+            bearing_deg=bearing,
             metadata=metadata,
         )
 
 
-def _optional_float(value: Any) -> float | None:
+def _optional_float(value: Any, field_name: str) -> float | None:
+    """Parse an optional finite number; reject booleans and malformed values."""
     if value is None:
         return None
+    if isinstance(value, bool):
+        raise ValueError(f"{field_name} must be a finite number")
     try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must be a finite number") from exc
+    if not isfinite(parsed):
+        raise ValueError(f"{field_name} must be a finite number")
+    return parsed
 
 
 def classify(obs: Observation) -> str:
@@ -109,7 +126,17 @@ def analyze_cellular(observations: Iterable[Observation]) -> list[dict[str, Any]
         items.sort(key=lambda o: o.timestamp)
         seen_networks: set[tuple[str, str]] = set()
         seen_cells: set[tuple[str, str, str, str]] = set()
+        previous_timestamp: datetime | None = None
         for obs in items:
+            # A long pause separates captures; do not interpret routine roaming
+            # between unrelated sessions as a suspicious in-session transition.
+            if (
+                previous_timestamp is not None
+                and (obs.timestamp - previous_timestamp).total_seconds() > 30 * 60
+            ):
+                seen_networks.clear()
+                seen_cells.clear()
+            previous_timestamp = obs.timestamp
             m = obs.metadata
             score = 0
             reasons: list[str] = []
