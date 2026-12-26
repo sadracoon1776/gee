@@ -134,3 +134,68 @@ class ObservationStore:
             "SELECT COUNT(*) AS total FROM observations"
         ).fetchone()
         return int(row["total"])
+
+    def iter_window_summaries(
+        self,
+        window_seconds: int,
+        *,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        technology: str | None = None,
+    ) -> Iterator[dict[str, object]]:
+        """Yield aggregate-only UTC time windows without materializing observations.
+
+        Each row contains counts and RSSI summary statistics grouped by time
+        window and technology. Sensor/source identifiers and raw metadata are
+        deliberately excluded from the returned summaries.
+        """
+        if isinstance(window_seconds, bool) or not isinstance(window_seconds, int) or window_seconds <= 0:
+            raise ValueError("window_seconds must be a positive integer")
+
+        clauses: list[str] = []
+        params: list[object] = []
+        if since is not None:
+            clauses.append("timestamp >= ?")
+            params.append(_utc_iso(since))
+        if until is not None:
+            clauses.append("timestamp <= ?")
+            params.append(_utc_iso(until))
+        if technology is not None:
+            normalized = technology.lower()
+            if normalized not in {"cellular", "wifi", "bluetooth", "unknown"}:
+                raise ValueError("technology must be cellular, wifi, bluetooth, or unknown")
+            clauses.append("technology = ?")
+            params.append(normalized)
+
+        epoch_expr = "CAST(strftime('%s', timestamp) AS INTEGER)"
+        bucket_expr = f"(({epoch_expr} / ?) * ?)"
+        sql = f"""
+            SELECT {bucket_expr} AS window_epoch,
+                   technology,
+                   COUNT(*) AS observation_count,
+                   COUNT(rssi_dbm) AS observations_with_rssi,
+                   MIN(rssi_dbm) AS min_rssi_dbm,
+                   MAX(rssi_dbm) AS max_rssi_dbm,
+                   AVG(rssi_dbm) AS mean_rssi_dbm,
+                   COUNT(DISTINCT sensor_id) AS sensor_count
+            FROM observations
+        """
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " GROUP BY window_epoch, technology ORDER BY window_epoch, technology"
+
+        query_params = [window_seconds, window_seconds, *params]
+        for row in self._connection.execute(sql, query_params):
+            epoch = int(row["window_epoch"])
+            yield {
+                "window_start": datetime.fromtimestamp(epoch, timezone.utc).isoformat(),
+                "window_seconds": window_seconds,
+                "technology": row["technology"],
+                "observation_count": int(row["observation_count"]),
+                "observations_with_rssi": int(row["observations_with_rssi"]),
+                "min_rssi_dbm": round(row["min_rssi_dbm"], 1) if row["min_rssi_dbm"] is not None else None,
+                "max_rssi_dbm": round(row["max_rssi_dbm"], 1) if row["max_rssi_dbm"] is not None else None,
+                "mean_rssi_dbm": round(row["mean_rssi_dbm"], 1) if row["mean_rssi_dbm"] is not None else None,
+                "sensor_count": int(row["sensor_count"]),
+                "observations_per_second": round(row["observation_count"] / window_seconds, 3),
+            }
