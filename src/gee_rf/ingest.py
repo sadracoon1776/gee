@@ -7,6 +7,7 @@ metadata and are never compared as RSSI.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from collections.abc import Iterable, Iterator
 from datetime import datetime
@@ -32,12 +33,6 @@ _ANDROID_COLUMNS = {
     "scan_time", "radio_type", "registered", "plmn", "cell_id",
     "area_code", "pci", "channel", "signal_dbm", "signal_level",
 }
-_OPTIONAL_ANDROID_COLUMNS = {
-    "signal_value", "signal_measurement_type", "observed_at",
-    "cell_age_ms", "scan_source",
-}
-
-
 def iter_android_csv(lines: Iterable[str]) -> Iterator[Observation]:
     """Import Cellular Guardian CSV, rejecting malformed row shapes."""
     reader = csv.DictReader(lines)
@@ -50,7 +45,6 @@ def iter_android_csv(lines: Iterable[str]) -> Iterator[Observation]:
     if missing:
         raise ValueError("CSV is missing required columns: " + ", ".join(sorted(missing)))
 
-    expected_width = len(reader.fieldnames)
     for row in reader:
         line_number = reader.line_num
         try:
@@ -109,7 +103,10 @@ def iter_android_csv(lines: Iterable[str]) -> Iterator[Observation]:
 
             # The raw cell identity is not exported as a persistent source ID.
             # A stable per-row pseudonym is generated from the CSV row number.
-            source_id = f"android-cell-row-{line_number}"
+            identity_parts = [part for part in (plmn, cell_id, area) if part and part.lower() != "unavailable"]
+            identity = ":".join(identity_parts)
+            digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12] if identity else str(line_number)
+            source_id = f"android-cell-{digest}"
             yield Observation.from_dict({
                 "timestamp": parsed.isoformat(),
                 "sensor_id": "android-cellular-guardian",
