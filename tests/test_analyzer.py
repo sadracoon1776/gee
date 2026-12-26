@@ -85,3 +85,59 @@ def test_explicit_scanner_hints_distinguish_vehicle_pc_and_wifi_client():
     assert classify(vehicle) == "possible_vehicle_emitter"
     assert classify(pc) == "computer_endpoint"
     assert classify(client) == "wifi_client"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("rssi_dbm", float("nan")),
+    ("rssi_dbm", float("inf")),
+    ("latitude", float("-inf")),
+    ("longitude", True),
+    ("bearing_deg", "not-a-number"),
+])
+def test_rejects_non_finite_or_non_numeric_observation_values(field, value):
+    with pytest.raises(ValueError, match=field):
+        obs(**{field: value})
+
+
+@pytest.mark.parametrize("field,value", [
+    ("latitude", 91),
+    ("latitude", -91),
+    ("longitude", 181),
+    ("longitude", -181),
+    ("bearing_deg", 360),
+    ("bearing_deg", -1),
+])
+def test_rejects_out_of_range_coordinates_and_bearings(field, value):
+    with pytest.raises(ValueError, match=field):
+        obs(**{field: value})
+
+
+def test_rejects_non_object_metadata_including_empty_list():
+    with pytest.raises(ValueError, match="metadata must be an object"):
+        obs(metadata=[])
+
+
+def test_cellular_identity_changes_after_capture_gap_start_new_session():
+    first = obs(
+        timestamp="2026-12-26T12:00:00Z",
+        metadata={"mcc": "001", "mnc": "01", "operator_name": "Carrier"},
+    )
+    later = obs(
+        timestamp="2026-12-26T13:00:00Z",
+        metadata={"mcc": "999", "mnc": "99", "operator_name": "Other"},
+    )
+    assert analyze_cellular([first, later]) == []
+
+
+def test_cellular_identity_change_within_session_remains_a_weak_finding():
+    first = obs(
+        timestamp="2026-12-26T12:00:00Z",
+        metadata={"mcc": "001", "mnc": "01", "operator_name": "Carrier"},
+    )
+    later = obs(
+        timestamp="2026-12-26T12:05:00Z",
+        metadata={"mcc": "999", "mnc": "99", "operator_name": "Other"},
+    )
+    findings = analyze_cellular([first, later])
+    assert len(findings) == 1
+    assert findings[0]["risk_score"] == 15
