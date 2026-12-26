@@ -6,28 +6,16 @@ import json
 import sys
 from pathlib import Path
 
-from .analyzer import Observation
+from .ingest import iter_jsonl
 from .reporting import build_detailed_report
 
 
-def load_jsonl(path: str) -> list[Observation]:
-    observations = []
-    source = sys.stdin if path == "-" else Path(path).open("r", encoding="utf-8")
-    try:
-        for line_number, line in enumerate(source, start=1):
-            if not line.strip() or line.lstrip().startswith("#"):
-                continue
-            try:
-                raw = json.loads(line)
-                if not isinstance(raw, dict):
-                    raise ValueError("each JSONL line must be an object")
-                observations.append(Observation.from_dict(raw))
-            except (json.JSONDecodeError, ValueError) as exc:
-                raise ValueError(f"line {line_number}: {exc}") from exc
-    finally:
-        if source is not sys.stdin:
-            source.close()
-    return observations
+def load_jsonl(path: str):
+    """Load a JSONL file (or stdin) into memory for cross-record analysis."""
+    if path == "-":
+        return list(iter_jsonl(sys.stdin))
+    with Path(path).open("r", encoding="utf-8") as source:
+        return list(iter_jsonl(source))
 
 
 def main(argv: list[str] | None = None) -> int:
