@@ -1,7 +1,8 @@
 """Incremental CSV/JSONL ingestion for receive-only scanner observations.
 
-The iterators validate and normalize one record at a time. They perform no
-network access, scanner control, or RF acquisition.
+The Android importer preserves RAT-specific signal semantics: only GSM RSSI is
+stored in the generic rssi_dbm field. Other cellular measurements remain typed
+metadata and are never compared as RSSI.
 """
 from __future__ import annotations
 
@@ -31,26 +32,40 @@ _ANDROID_COLUMNS = {
     "scan_time", "radio_type", "registered", "plmn", "cell_id",
     "area_code", "pci", "channel", "signal_dbm", "signal_level",
 }
+_OPTIONAL_ANDROID_COLUMNS = {
+    "signal_value", "signal_measurement_type", "observed_at",
+    "cell_age_ms", "scan_source",
+}
 
 
 def iter_android_csv(lines: Iterable[str]) -> Iterator[Observation]:
-    """Import Cellular Guardian's exported scan-history CSV format."""
+    """Import Cellular Guardian CSV, rejecting malformed row shapes."""
     reader = csv.DictReader(lines)
     if reader.fieldnames is None:
         raise ValueError("CSV is empty; expected a Cellular Guardian header")
+    reader.fieldnames[0] = reader.fieldnames[0].lstrip("\ufeff")
+    if len(reader.fieldnames) != len(set(reader.fieldnames)):
+        raise ValueError("CSV contains duplicate column names")
     missing = _ANDROID_COLUMNS.difference(reader.fieldnames)
     if missing:
         raise ValueError("CSV is missing required columns: " + ", ".join(sorted(missing)))
 
+    expected_width = len(reader.fieldnames)
     for row in reader:
         line_number = reader.line_num
         try:
-            stamp = (row.get("scan_time") or "").strip()
+            if None in row:
+                raise ValueError("row has more fields than the header")
+            if any(value is None for value in row.values()):
+                raise ValueError("row has fewer fields than the header")
+
+            stamp = (row.get("observed_at") or row.get("scan_time") or "").strip()
             parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
             if parsed.tzinfo is None:
-                raise ValueError("scan_time must include a timezone")
+                raise ValueError("observation timestamp must include a timezone")
 
             radio = (row.get("radio_type") or "unknown").strip()
+            radio_upper = radio.upper()
             plmn = (row.get("plmn") or "").strip()
             cell_id = (row.get("cell_id") or "").strip()
             area = (row.get("area_code") or "").strip()
@@ -73,11 +88,28 @@ def iter_android_csv(lines: Iterable[str]) -> Iterator[Observation]:
                 if value and value.lower() != "unavailable":
                     metadata[key] = value
 
-            signal_raw = (row.get("signal_dbm") or "").strip()
-            signal = None if not signal_raw or signal_raw.lower() == "unavailable" else signal_raw
-            source_parts = [part for part in (plmn, cell_id, area) if part and part.lower() != "unavailable"]
-            source_id = ":".join(source_parts) if source_parts else f"android-cell-row-{line_number}"
+            measurement_type = (row.get("signal_measurement_type") or "").strip()
+            signal_value = (row.get("signal_value") or row.get("signal_dbm") or "").strip()
+            if measurement_type:
+                metadata["signal_measurement_type"] = measurement_type
+            if signal_value and signal_value.lower() != "unavailable":
+                metadata["signal_value_dbm"] = signal_value
 
+            # Old app versions mislabeled every RAT's getDbm() as RSSI. Recover
+            # RSSI only for GSM; retain other values as typed measurements.
+            is_rssi = radio_upper == "GSM" or measurement_type.upper() == "RSSI"
+            signal = signal_value if is_rssi and signal_value.lower() != "unavailable" else None
+
+            age = (row.get("cell_age_ms") or "").strip()
+            if age and age.lower() != "unavailable":
+                metadata["cell_age_ms"] = age
+            scan_source = (row.get("scan_source") or "").strip()
+            if scan_source:
+                metadata["scan_source"] = scan_source
+
+            # The raw cell identity is not exported as a persistent source ID.
+            # A stable per-row pseudonym is generated from the CSV row number.
+            source_id = f"android-cell-row-{line_number}"
             yield Observation.from_dict({
                 "timestamp": parsed.isoformat(),
                 "sensor_id": "android-cellular-guardian",
