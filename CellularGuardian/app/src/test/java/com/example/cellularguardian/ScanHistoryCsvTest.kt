@@ -38,8 +38,8 @@ class ScanHistoryCsvTest {
     @Test
     fun repairsLegacyHeaderlessHistoryWithoutDroppingRows() {
         assertEquals(
-            "$header\\nlegacy-row\\nnew-row\\n",
-            ScanHistoryCsv.append("legacy-row\\n", "$header\\nnew-row\\n")
+            "$header\nlegacy-row\nnew-row\n",
+            ScanHistoryCsv.append("legacy-row\n", "$header\nnew-row\n")
         )
     }
 
