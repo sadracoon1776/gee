@@ -4,10 +4,16 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable, Iterator
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .analyzer import Observation
+
+
+def _utc_iso(value: datetime) -> str:
+    if value.tzinfo is None:
+        raise ValueError("time filters must include a timezone")
+    return value.astimezone(timezone.utc).isoformat()
 
 
 class ObservationStore:
@@ -18,9 +24,10 @@ class ObservationStore:
     """
 
     def __init__(self, path: str | Path):
-        self.path = str(path)
+        raw_path = str(path)
+        self.path = raw_path if raw_path == ":memory:" else str(Path(raw_path).expanduser())
         if self.path != ":memory:":
-            Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(self.path, timeout=30)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA busy_timeout = 30000")
@@ -68,9 +75,10 @@ class ObservationStore:
                      latitude, longitude, bearing_deg, metadata_json)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
-                        item.timestamp.isoformat(), item.sensor_id, item.source_id,
-                        item.technology, item.rssi_dbm, item.latitude,
-                        item.longitude, item.bearing_deg,
+                        item.timestamp.astimezone(timezone.utc).isoformat(),
+                        item.sensor_id, item.source_id, item.technology,
+                        item.rssi_dbm, item.latitude, item.longitude,
+                        item.bearing_deg,
                         json.dumps(item.metadata, separators=(",", ":"), sort_keys=True),
                     ),
                 )
@@ -92,10 +100,10 @@ class ObservationStore:
         params: list[object] = []
         if since is not None:
             clauses.append("timestamp >= ?")
-            params.append(since.isoformat())
+            params.append(_utc_iso(since))
         if until is not None:
             clauses.append("timestamp <= ?")
-            params.append(until.isoformat())
+            params.append(_utc_iso(until))
         if technology is not None:
             clauses.append("technology = ?")
             params.append(technology.lower())
