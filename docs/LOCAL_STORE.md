@@ -18,6 +18,24 @@ a list. `iter_observations` yields records in timestamp order and supports
 `since`, `until`, `technology`, and `limit` filters. Timestamp, technology,
 and sensor/source/time indexes support common historical queries.
 
+For bounded-memory aggregate analysis, `iter_window_summaries(window_seconds)`
+executes grouped SQL queries and yields UTC time-window summaries by technology.
+Each row includes observation and sensor counts plus RSSI minimum, maximum,
+and mean where available. It deliberately omits sensor/source identifiers and
+raw metadata. Optional `since`, `until`, and `technology` filters are supported.
+
+```bash
+gee summarize-db --db observations.sqlite3 --window-seconds 60
+gee summarize-db --db observations.sqlite3 --window-seconds 300 \\
+  --since 2026-12-26T00:00:00Z --technology wifi
+```
+
+Window sizes must be positive whole seconds. Windows are aligned to UTC Unix
+time boundaries; the reported rate is records per configured window, not RF
+airtime or network throughput. The command currently collects the aggregate
+rows for JSON serialization, but never loads the underlying observations into
+Python memory.
+
 The database is local. The store performs no network access, scanner control,
 active probing, or transmission. Treat the database as sensitive: it contains
 observation times, local sensor labels, pseudonymous source labels, location
