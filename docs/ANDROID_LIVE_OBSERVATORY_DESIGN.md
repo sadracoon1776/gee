@@ -60,6 +60,36 @@ The initial implementation should prefer ordinary authenticated network transpor
 
 GEE will not implement jamming, interference, spoofing, impersonation, deauthentication, flooding, exploit delivery, unauthorized probing, or attempts to disrupt or take control of third-party systems. This capability is for alerting and testing authorized equipment, not retaliation; it cannot promise to stop a suspected collector or attacker.
 
+### Three practical response scenarios
+
+The Active Response console must present these as distinct workflows rather than one unrestricted transmit button.
+
+| Situation | Permitted response | Required checks | Expected result |
+|---|---|---|---|
+| The user's own GEE receiver is monitoring an incident | Send an authenticated incident alert to that paired receiver. | Confirm paired receiver identity, authenticated session, user confirmation, and the minimum evidence selected for sharing. | Receiver acknowledgement is validated; the local audit records attempted/successful delivery separately. |
+| The user controls an authorized test receiver near their equipment | Send a harmless diagnostic packet to the registered test receiver. | Confirm the receiver is on the user's authorized-device list; use a bounded test message and rate; validate receiver identity and acknowledgement. | Display delivery status and round-trip timing when measurable; record failures without retry storms. |
+| An unknown device or tower is suspected of targeting the user | Do not transmit to that device. Preserve observations and offer Protect My Phone guidance. | Mark the suspected target as unknown/unverified; retain source provenance and uncertainty; require no assumption that the anomaly proves targeting. | Preserve a reviewable evidence timeline, show alternative explanations, and help the user reduce their own device's exposure. |
+
+#### Active Response console states
+
+1. **Choose scenario:** incident alert, authorized receiver diagnostic, or protect-and-preserve.
+2. **Resolve destination:** show the registered receiver identity and authorization status. Unknown or unpaired destinations are not selectable for transmission.
+3. **Review payload:** preview the minimal message and evidence references. Do not attach raw radio identifiers, subscriber data, communications content, or unrelated observations.
+4. **Confirm:** require an explicit user action before each send. No automatic response to an anomaly.
+5. **Transmit and verify:** authenticate the receiver, send within the configured bounds, and validate its acknowledgement. A transport-level send result alone is not proof of receipt.
+6. **Audit:** record event ID, UTC timestamp, scenario, destination's local registered ID, transport, purpose, user confirmation, result, acknowledgement, and error category. Keep message contents minimal and local.
+7. **Close or preserve:** allow the user to return to monitoring, protect their own device, or preserve the incident for later review.
+
+#### Authorization and failure rules
+
+- Receiver enrollment requires a deliberate pairing/registration flow and proof of control or explicit authorization. A radio observation alone can never enroll a destination.
+- The initial release uses authenticated network transport or a controlled lab link. RF transmission remains a separate future capability requiring hardware-, frequency-, power-, protocol-, jurisdiction-, and authorization-specific review.
+- No destination inferred from a cell tower, BSSID, Bluetooth address, signal direction, or anomaly may be treated as an authorized receiver.
+- If receiver identity, authorization, authentication, or acknowledgement validation fails, stop the operation, report the precise failure state, and retain a local audit record. Do not silently fall back to broadcast or another destination.
+- Do not automatically retry repeatedly. Any retry is user-initiated and bounded.
+- The console must clearly distinguish **not sent**, **sent but unacknowledged**, **acknowledged**, and **failed verification**.
+- A defensive alert can notify a receiver; it cannot force an unknown device or network to disconnect, stop collecting, or change its behavior.
+
 ### Protect My Phone workflow
 
 Provide a user-initiated protection screen that explains available isolation choices, opens relevant Android system settings when direct control is restricted, and verifies the radio/connectivity state exposed by the OS. Include full-isolation guidance and a guided path that lets the user choose which connectivity to disable. Pause GEE acquisition when the user selects isolation if continued scanning conflicts with the chosen protection state. Clearly state that ordinary Android apps cannot freely toggle every radio or Airplane Mode, and radio isolation does not guarantee protection from every form of observation.
