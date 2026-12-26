@@ -1,0 +1,298 @@
+package com.example.cellularguardian
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.telephony.*
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executor
+
+class MainActivity : Activity() {
+    private lateinit var output: TextView
+    private lateinit var scanButton: Button
+    private lateinit var exportButton: Button
+    private lateinit var historyButton: Button
+    private var latestCsv: String = "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level\n"
+    private val prefs by lazy { getSharedPreferences("guardian_local", Context.MODE_PRIVATE) }
+
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+            val granted = grants[Manifest.permission.READ_PHONE_STATE] == true &&
+                grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+            if (granted) startScan() else showMessage(
+                "Permission not granted.\n\nCell information requires Phone State and precise location permissions on many Android versions. No scan was performed."
+            )
+        }
+
+    private val exportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+            if (uri != null) {
+                contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(latestCsv) }
+                showMessage(output.text.toString() + "\n\nCSV export saved.")
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        buildUi()
+        showMessage(
+            "Ready for a passive scan.\n\nThis app reads cellular information exposed by Android. It does not transmit, jam, probe, or interfere with radio equipment.\n\nA cell identity or signal anomaly alone cannot establish that a tower is malicious."
+        )
+    }
+
+    private fun buildUi() {
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(36, 42, 36, 28)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val title = TextView(this).apply {
+            text = "CELLULAR GUARDIAN"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 8)
+        }
+        val subtitle = TextView(this).apply {
+            text = "PASSIVE CELLULAR SCANNER · v0.1"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 24)
+        }
+
+        scanButton = Button(this).apply {
+            text = "START ONE-SHOT SCAN"
+            setOnClickListener { requestScanPermissions() }
+        }
+        exportButton = Button(this).apply {
+            text = "EXPORT SCAN HISTORY CSV"
+            isEnabled = false
+            setOnClickListener { exportLauncher.launch("cellular_guardian_history.csv") }
+        }
+        historyButton = Button(this).apply {
+            text = "VIEW LOCAL HISTORY"
+            setOnClickListener {
+                val history = prefs.getString("history_csv", "") ?: ""
+                showMessage(if (history.isBlank()) "No saved scans yet." else history)
+            }
+        }
+
+        output = TextView(this).apply {
+            textSize = 14f
+            setTextIsSelectable(true)
+            setPadding(8, 18, 8, 18)
+        }
+
+        val scroll = ScrollView(this).apply {
+            addView(output)
+        }
+
+        outer.addView(title)
+        outer.addView(subtitle)
+        outer.addView(scanButton)
+        outer.addView(exportButton)
+        outer.addView(historyButton)
+        outer.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        setContentView(outer)
+    }
+
+    private fun requestScanPermissions() {
+        val needed = arrayOf(
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        )
+        val missing = needed.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) startScan()
+        else permissionLauncher.launch(missing.toTypedArray())
+    }
+
+    private fun startScan() {
+        scanButton.isEnabled = false
+        scanButton.text = "SCANNING…"
+        showMessage("Requesting one passive cell-information snapshot…\n\nAndroid and the modem determine which fields are available.")
+
+        val tm = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
+        try {
+            val executor: Executor = mainExecutor
+            tm.requestCellInfoUpdate(executor, object : TelephonyManager.CellInfoCallback() {
+                override fun onCellInfo(cells: MutableList<CellInfo>) {
+                    renderResults(cells)
+                }
+
+                override fun onError(errorCode: Int, detail: Throwable?) {
+                    val fallback = try { tm.allCellInfo ?: emptyList() } catch (_: SecurityException) { emptyList() }
+                    if (fallback.isNotEmpty()) renderResults(fallback)
+                    else finishScan(
+                        "Android could not provide a cell snapshot.\nError code: $errorCode\n" +
+                            (detail?.localizedMessage ?: "No additional detail.") +
+                            "\n\nCheck permission, location services, SIM state, device support, and carrier restrictions."
+                    )
+                }
+            })
+        } catch (e: SecurityException) {
+            finishScan("Permission or platform restriction prevented the scan:\n${e.localizedMessage}")
+        } catch (e: Exception) {
+            finishScan("Scan failed:\n${e.localizedMessage}")
+        }
+    }
+
+    private fun renderResults(cells: List<CellInfo>) {
+        val time = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(Date())
+        val sb = StringBuilder()
+        val csv = StringBuilder("scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level\n")
+        val plmns = mutableSetOf<String>()
+        var saw2g = false
+
+        sb.append("SCAN COMPLETE\nTime: ").append(time)
+            .append("\nCells reported: ").append(cells.size).append("\n\n")
+
+        if (cells.isEmpty()) {
+            sb.append("No cell records were returned. This is not evidence of a jammer.")
+        }
+
+        cells.forEachIndexed { index, cell ->
+            val record = describeCell(cell)
+            if (record.plmn.isNotBlank()) plmns.add(record.plmn)
+            if (record.radio == "GSM" || record.radio == "CDMA") saw2g = true
+
+            sb.append("CELL ").append(index + 1).append("\n")
+            sb.append("Radio: ").append(record.radio).append("\n")
+            sb.append("Role: ").append(if (record.registered) "Registered serving cell" else "Neighbor / not registered").append("\n")
+            sb.append("PLMN: ").append(record.plmn.ifBlank { "Not exposed" }).append("\n")
+            sb.append("Cell ID: ").append(record.cellId).append("\n")
+            sb.append("Area code: ").append(record.area).append("\n")
+            sb.append("PCI / PSC: ").append(record.pci).append("\n")
+            sb.append("Channel: ").append(record.channel).append("\n")
+            sb.append("Signal: ").append(record.dbm).append(" dBm (level ").append(record.level).append(")\n\n")
+
+            csv.append(csvEscape(time)).append(",")
+                .append(csvEscape(record.radio)).append(",")
+                .append(record.registered).append(",")
+                .append(csvEscape(record.plmn)).append(",")
+                .append(csvEscape(record.cellId)).append(",")
+                .append(csvEscape(record.area)).append(",")
+                .append(csvEscape(record.pci)).append(",")
+                .append(csvEscape(record.channel)).append(",")
+                .append(record.dbm).append(",")
+                .append(record.level).append("\n")
+        }
+
+        sb.append("REVIEW NOTES\n")
+        if (plmns.size > 1) sb.append("• Multiple PLMN identities appeared in this snapshot. This can be normal (roaming, shared infrastructure, neighboring networks); verify against a trusted source.\n")
+        if (saw2g) sb.append("• A 2G/CDMA-class record was reported. Its presence alone does not prove a downgrade attack.\n")
+        if (plmns.isEmpty()) sb.append("• Network identity was unavailable for the reported records.\n")
+        sb.append("• Unknown or neighboring cells are not automatically suspicious.\n")
+        sb.append("• This snapshot cannot confirm or rule out an IMSI catcher or jammer.\n")
+        sb.append("\nPrivacy: records are stored locally on this device. No network upload is performed.")
+
+        latestCsv = csv.toString()
+        val old = prefs.getString("history_csv", "") ?: ""
+        val combined = (old + csv.toString().substringAfter('\n')).lines().takeLast(1001).joinToString("\n")
+        prefs.edit().putString("history_csv", combined).apply()
+        exportButton.isEnabled = true
+        finishScan(sb.toString())
+    }
+
+    private data class CellRecord(
+        val radio: String, val registered: Boolean, val plmn: String,
+        val cellId: String, val area: String, val pci: String,
+        val channel: String, val dbm: Int, val level: Int
+    )
+
+    private fun describeCell(cell: CellInfo): CellRecord {
+        val signal = cell.cellSignalStrength
+        var radio = "Unknown"
+        var plmn = ""
+        var cellId = "Unavailable"
+        var area = "Unavailable"
+        var pci = "Unavailable"
+        var channel = "Unavailable"
+
+        when (cell) {
+            is CellInfoLte -> {
+                radio = "LTE"
+                val id = cell.cellIdentity
+                plmn = joinPlmn(id.mccString, id.mncString)
+                cellId = id.ci.toString()
+                area = id.tac.toString()
+                pci = id.pci.toString()
+                channel = id.earfcn.toString()
+            }
+            is CellInfoNr -> {
+                radio = "NR (5G)"
+                val id = cell.cellIdentity
+                plmn = joinPlmn(id.mccString, id.mncString)
+                cellId = id.nci.toString()
+                area = id.tac.toString()
+                pci = id.pci.toString()
+                channel = id.nrarfcn.toString()
+            }
+            is CellInfoWcdma -> {
+                radio = "WCDMA"
+                val id = cell.cellIdentity
+                plmn = joinPlmn(id.mccString, id.mncString)
+                cellId = id.cid.toString()
+                area = id.lac.toString()
+                pci = id.psc.toString()
+                channel = id.uarfcn.toString()
+            }
+            is CellInfoGsm -> {
+                radio = "GSM"
+                val id = cell.cellIdentity
+                plmn = joinPlmn(id.mccString, id.mncString)
+                cellId = id.cid.toString()
+                area = id.lac.toString()
+                pci = id.bsic.toString()
+                channel = id.arfcn.toString()
+            }
+            is CellInfoCdma -> {
+                radio = "CDMA"
+                val id = cell.cellIdentity
+                cellId = id.basestationId.toString()
+                area = "Network ${id.networkId} / System ${id.systemId}"
+            }
+        }
+
+        return CellRecord(
+            radio, cell.isRegistered, plmn, cellId, area, pci, channel,
+            signal.dbm, signal.level
+        )
+    }
+
+    private fun joinPlmn(mcc: String?, mnc: String?): String {
+        if (mcc.isNullOrBlank() || mnc.isNullOrBlank()) return ""
+        return "$mcc-$mnc"
+    }
+
+    private fun csvEscape(value: String): String =
+        "\"" + value.replace("\"", "\"\"") + "\""
+
+    private fun finishScan(message: String) {
+        scanButton.isEnabled = true
+        scanButton.text = "START ONE-SHOT SCAN"
+        showMessage(message)
+    }
+
+    private fun showMessage(message: String) {
+        output.text = message
+    }
+}
