@@ -1,0 +1,77 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from gee_rf.analyzer import Observation, analyze_cellular, build_report, classify, mobility_summary
+
+
+def obs(technology="cellular", source="cell-1", **kwargs):
+    data = {
+        "timestamp": "2026-12-26T12:00:00Z",
+        "sensor_id": "sensor-1",
+        "source_id": source,
+        "technology": technology,
+        "rssi_dbm": -70,
+        "metadata": {},
+    }
+    data.update(kwargs)
+    return Observation.from_dict(data)
+
+
+def test_classifies_signal_families():
+    assert classify(obs("cellular")) == "cellular_infrastructure"
+    assert classify(obs("wifi")) == "wifi_access_point"
+    assert classify(obs("bluetooth")) == "bluetooth_device"
+    assert classify(obs("unknown")) == "unknown_rf_emitter"
+
+
+def test_cellular_anomaly_uses_multiple_metadata_indicators():
+    suspicious = obs(
+        metadata={
+            "rat": "GSM",
+            "encryption": "NONE",
+            "operator_name": "",
+            "mcc": "001",
+            "mnc": "01",
+        },
+        rssi_dbm=-40,
+    )
+    findings = analyze_cellular([suspicious])
+    assert findings
+    assert findings[0]["risk_score"] >= 30
+    assert "not proof" in findings[0]["caveat"]
+
+
+def test_strong_signal_alone_is_not_flagged():
+    ordinary = obs(metadata={"rat": "LTE", "encryption": "LTE", "operator_name": "Example"})
+    assert analyze_cellular([ordinary]) == []
+
+
+def test_rejects_timezone_naive_timestamp():
+    with pytest.raises(ValueError, match="timezone"):
+        Observation.from_dict({
+            "timestamp": "2026-12-26T12:00:00",
+            "technology": "wifi",
+        })
+
+
+def test_report_contains_classifications_and_disclaimer():
+    report = build_report([obs("bluetooth"), obs("wifi")])
+    assert report["summary"]["observation_count"] == 2
+    assert report["summary"]["classification_counts"]["bluetooth_device"] == 1
+    assert "heuristic" in report["disclaimer"]
+
+
+def test_bearing_variation_is_only_possible_motion():
+    first = obs(source="beacon-x", technology="bluetooth", bearing_deg=10)
+    second = Observation.from_dict({
+        "timestamp": "2026-12-26T12:00:10Z",
+        "sensor_id": "sensor-1",
+        "source_id": "beacon-x",
+        "technology": "bluetooth",
+        "bearing_deg": 70,
+        "metadata": {},
+    })
+    result = mobility_summary([first, second])
+    assert result[0]["motion"] == "possible_moving_emitter"
+    assert result[0]["confidence"] == "low"
