@@ -1,7 +1,6 @@
 package com.example.cellularguardian
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -12,6 +11,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
@@ -19,7 +19,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executor
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private lateinit var output: TextView
     private lateinit var scanButton: Button
     private lateinit var exportButton: Button
@@ -238,7 +238,7 @@ class MainActivity : Activity() {
             }
             is CellInfoNr -> {
                 radio = "NR (5G)"
-                val id = cell.cellIdentity
+                val id = cell.cellIdentity as CellIdentityNr
                 plmn = joinPlmn(id.mccString, id.mncString)
                 cellId = id.nci.toString()
                 area = id.tac.toString()
