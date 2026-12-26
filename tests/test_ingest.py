@@ -35,7 +35,7 @@ def test_iter_jsonl_rejects_non_object_records():
 
 ANDROID_HEADER = (
     "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,"
-    "signal_dbm,signal_level\\n"
+    "signal_dbm,signal_level\n"
 )
 
 
@@ -43,7 +43,7 @@ def test_iter_android_csv_normalizes_cellular_scan_rows():
     rows = (
         ANDROID_HEADER
         + '"2026-12-26T12:00:00-0500","LTE",true,"302-720","12345",'
-        + '"77","10","66586",-83,3\\n'
+        + '"77","10","66586",-83,3\n'
     )
     item = next(iter_android_csv(StringIO(rows)))
 
@@ -61,8 +61,8 @@ def test_iter_android_csv_normalizes_cellular_scan_rows():
 
 def test_iter_android_csv_rejects_wrong_header_and_invalid_rows():
     with pytest.raises(ValueError, match="missing required columns"):
-        list(iter_android_csv(StringIO("time,radio\\n")))
+        list(iter_android_csv(StringIO("time,radio\n")))
 
-    invalid = ANDROID_HEADER + '"2026-12-26T12:00:00","LTE",true,"302-720","1","2","3","4",-80,2\\n'
+    invalid = ANDROID_HEADER + '"2026-12-26T12:00:00","LTE",true,"302-720","1","2","3","4",-80,2\n'
     with pytest.raises(ValueError, match=r"line 2: scan_time must include a timezone"):
         list(iter_android_csv(StringIO(invalid)))
