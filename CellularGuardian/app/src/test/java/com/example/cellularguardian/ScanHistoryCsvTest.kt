@@ -36,6 +36,14 @@ class ScanHistoryCsvTest {
     }
 
     @Test
+    fun repairsLegacyHeaderlessHistoryWithoutDroppingRows() {
+        assertEquals(
+            "$header\\nlegacy-row\\nnew-row\\n",
+            ScanHistoryCsv.append("legacy-row\\n", "$header\\nnew-row\\n")
+        )
+    }
+
+    @Test
     fun headerOnlyScanDoesNotCreateBlankDataRows() {
         assertEquals("$header\n", ScanHistoryCsv.append("", "$header\n"))
     }
