@@ -1,0 +1,128 @@
+"""Local SQLite persistence for receive-only observations."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterable, Iterator
+from datetime import datetime
+from pathlib import Path
+
+from .analyzer import Observation
+
+
+class ObservationStore:
+    """Append-only local observation store with indexed time-series retrieval.
+
+    SQLite is used from the Python standard library. The database stays local;
+    this class never opens sockets or controls a scanner.
+    """
+
+    def __init__(self, path: str | Path):
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        self._connection = sqlite3.connect(self.path, timeout=30)
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA busy_timeout = 30000")
+        if self.path != ":memory:":
+            self._connection.execute("PRAGMA journal_mode = WAL")
+        self._connection.executescript("""
+            CREATE TABLE IF NOT EXISTS observations (
+                id INTEGER PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                sensor_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                technology TEXT NOT NULL,
+                rssi_dbm REAL,
+                latitude REAL,
+                longitude REAL,
+                bearing_deg REAL,
+                metadata_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_observations_timestamp
+                ON observations(timestamp);
+            CREATE INDEX IF NOT EXISTS idx_observations_technology_timestamp
+                ON observations(technology, timestamp);
+            CREATE INDEX IF NOT EXISTS idx_observations_sensor_source_timestamp
+                ON observations(sensor_id, source_id, timestamp);
+        """)
+        self._connection.commit()
+
+    def close(self) -> None:
+        self._connection.close()
+
+    def __enter__(self) -> "ObservationStore":
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
+
+    def add_many(self, observations: Iterable[Observation]) -> int:
+        """Append an iterable in one transaction; consume it without listifying."""
+        count = 0
+        with self._connection:
+            for item in observations:
+                self._connection.execute(
+                    """INSERT INTO observations
+                    (timestamp, sensor_id, source_id, technology, rssi_dbm,
+                     latitude, longitude, bearing_deg, metadata_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        item.timestamp.isoformat(), item.sensor_id, item.source_id,
+                        item.technology, item.rssi_dbm, item.latitude,
+                        item.longitude, item.bearing_deg,
+                        json.dumps(item.metadata, separators=(",", ":"), sort_keys=True),
+                    ),
+                )
+                count += 1
+        return count
+
+    def iter_observations(
+        self,
+        *,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        technology: str | None = None,
+        limit: int | None = None,
+    ) -> Iterator[Observation]:
+        """Yield observations in timestamp order, with optional bounded filters."""
+        if limit is not None and limit < 0:
+            raise ValueError("limit must be non-negative")
+        clauses: list[str] = []
+        params: list[object] = []
+        if since is not None:
+            clauses.append("timestamp >= ?")
+            params.append(since.isoformat())
+        if until is not None:
+            clauses.append("timestamp <= ?")
+            params.append(until.isoformat())
+        if technology is not None:
+            clauses.append("technology = ?")
+            params.append(technology.lower())
+        sql = "SELECT * FROM observations"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY timestamp, id"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+
+        cursor = self._connection.execute(sql, params)
+        for row in cursor:
+            yield Observation(
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+                sensor_id=row["sensor_id"],
+                source_id=row["source_id"],
+                technology=row["technology"],
+                rssi_dbm=row["rssi_dbm"],
+                latitude=row["latitude"],
+                longitude=row["longitude"],
+                bearing_deg=row["bearing_deg"],
+                metadata=json.loads(row["metadata_json"]),
+            )
+
+    def count(self) -> int:
+        row = self._connection.execute(
+            "SELECT COUNT(*) AS total FROM observations"
+        ).fetchone()
+        return int(row["total"])
