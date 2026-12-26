@@ -29,3 +29,26 @@ Use `gee ingest capture.csv --format android-csv --db observations.sqlite3` to
 import an Android export. JSONL remains the default format.
 
 See [OBSERVATION_SCHEMA.md](OBSERVATION_SCHEMA.md) for the normalized record schema.
+
+
+## Cellular Guardian CSV semantics
+
+The Android CSV format includes the original scan time plus the modem observation
+time, cell-data age, scan source, and a typed signal measurement. Signal values
+must not be treated as interchangeable across radio technologies: GSM exports
+RSSI, LTE exports RSRP, NR exports SS-RSRP, and WCDMA exports RSCP. Only RSSI is
+mapped to the generic `rssi_dbm` field used by signal-strength heuristics.
+Other measurements remain in metadata as `signal_value_dbm` plus
+`signal_measurement_type`.
+
+Older CSV exports did not include the typed fields and labeled every Android
+`getDbm()` value as `signal_dbm`. During import, legacy values are treated as
+RSSI only for GSM; other RAT values are retained as typed values and excluded
+from generic RSSI calculations. The importer rejects rows with missing or extra
+fields, duplicate headers, invalid timestamps, and invalid registration flags.
+UTF-8 BOMs are accepted.
+
+Cellular source identifiers are pseudonymized during import. Shareable detailed
+reports pseudonymize sensor/source IDs, omit precise cell identity and sensor
+coordinates, and redact identifier-bearing metadata. Raw captures and local
+SQLite data remain the user's responsibility to protect.
