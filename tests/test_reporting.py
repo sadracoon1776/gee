@@ -84,3 +84,12 @@ def test_report_pseudonymizes_ids_and_redacts_cellular_identity():
     assert "cell-123" not in serialized
     assert "302-720" not in serialized
     assert report["privacy"]["identifier_pseudonymization"] == "enabled"
+
+
+def test_shareable_report_omits_precise_sensor_coordinates():
+    item = observation("2026-12-26T12:00:00+00:00")
+    item.latitude = 44.300123
+    item.longitude = -78.300456
+    rendered = build_detailed_report([item])["observations"][0]
+    assert rendered["latitude"] is None
+    assert rendered["longitude"] is None
