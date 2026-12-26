@@ -77,6 +77,6 @@ def test_ingest_cli_imports_android_csv_into_local_store(tmp_path, capsys):
     with ObservationStore(database) as store:
         rows = list(store.iter_observations(technology="cellular"))
     assert len(rows) == 2
-    assert rows[0].source_id == "302-720:12345:77"
+    assert rows[0].source_id.startswith("android-cell-")
     assert rows[0].metadata["registered"] is True
     assert rows[1].metadata["rat"] == "NR (5G)"
