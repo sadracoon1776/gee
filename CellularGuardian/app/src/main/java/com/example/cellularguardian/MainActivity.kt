@@ -306,6 +306,9 @@ class MainActivity : ComponentActivity() {
     private fun available(value: Int): String =
         if (value == CellInfo.UNAVAILABLE) "Unavailable" else value.toString()
 
+    private fun available(value: Long): String =
+        if (value == CellInfo.UNAVAILABLE_LONG) "Unavailable" else value.toString()
+
     private fun joinPlmn(mcc: String?, mnc: String?): String {
         if (mcc.isNullOrBlank() || mnc.isNullOrBlank()) return ""
         return "$mcc-$mnc"
