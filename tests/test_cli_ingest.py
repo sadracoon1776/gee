@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from gee_rf.analyzer import Observation
 from gee_rf.cli import main
@@ -39,7 +39,7 @@ def test_summarize_db_cli_emits_aggregate_windows(tmp_path, capsys):
     with ObservationStore(database) as store:
         store.add_many([
             Observation(
-                timestamp=datetime(2026, 12, 26, 12, 0, second, tzinfo=timezone.utc),
+                timestamp=datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc) + timedelta(seconds=second),
                 sensor_id="sensor-private",
                 source_id=f"source-private-{second}",
                 technology="wifi",
