@@ -22,7 +22,7 @@ These are product goals, not claims that the current app implements them. Each c
 1. Android is the scanner host and supplies the scanner's location.
 2. Cellular metadata, Wi-Fi, Bluetooth LE, and optional external SDR are separate adapters.
 3. Every adapter emits the same normalized observation model.
-4. Evidence stays in app-private local storage. No automatic export, cloud sync, or telemetry.
+4. Evidence and transmission audit records stay in app-private local storage. No automatic export, cloud sync, or telemetry.
 5. The user can clear retained evidence through a visible **Clear Records** action and a second explicit confirmation.
 6. Scanner position, observation position, and estimated emitter position are distinct concepts.
 7. Classifications and anomaly assessments are hypotheses with provenance and confidence, not claims of malicious intent.
@@ -45,7 +45,24 @@ Use Android BLE scanning APIs to receive advertisements. Keep only the minimum p
 
 ### External SDR
 
-Treat SDR as an optional USB-OTG receiver with model-specific driver/bridge support. Android does not guarantee compatibility with arbitrary SDR hardware. Keep it behind a documented adapter interface and validate each supported receiver. The first SDR milestone should be coarse spectrum/energy metadata only where supported. No cellular signaling interception, subscriber capture, payload decoding, transmission, jamming, or active probing.
+Treat SDR as an optional USB-OTG receiver with model-specific driver/bridge support. Android does not guarantee compatibility with arbitrary SDR hardware. Keep it behind a documented adapter interface and validate each supported receiver. The first SDR milestone should be coarse spectrum/energy metadata only where supported. No cellular signaling interception, subscriber capture, or payload decoding. Any future transmit-capable hardware must be a separate, disabled-by-default component with explicit authorization, hardware capability checks, bounded test configuration, and a documented compliance review; it is not part of the receive-only acquisition adapter.
+
+## Defensive active response and transmission
+
+Transmission is separate from passive observation and is not a way to disable another party's equipment. Initial permitted use cases are limited to:
+
+- **Authenticated defensive alert:** send a signed, minimal incident notification to a paired GEE receiver or endpoint the user owns or is explicitly authorized to use.
+- **Authorized receiver diagnostic:** send a harmless test message to that same authorized receiver to validate the user's own link and receiver integration.
+- **Delivery verification:** validate receiver identity and, where supported, verify an authenticated acknowledgement. A send attempt is not reported as successful delivery without confirmation.
+- **Local audit:** record timestamp, local destination identity, purpose, adapter, authorization context, and acknowledgement status without logging sensitive contents or unrelated radio identifiers.
+
+The initial implementation should prefer ordinary authenticated network transports or a controlled lab link to a paired receiver. Any RF transmission requires separate review for the specific hardware, frequency, power, protocol, jurisdiction, and authorization before implementation or activation. It must be disabled by default and must not transmit to unknown towers, suspected third-party equipment, or public receivers.
+
+GEE will not implement jamming, interference, spoofing, impersonation, deauthentication, flooding, exploit delivery, unauthorized probing, or attempts to disrupt or take control of third-party systems. This capability is for alerting and testing authorized equipment, not retaliation; it cannot promise to stop a suspected collector or attacker.
+
+### Protect My Phone workflow
+
+Provide a user-initiated protection screen that explains available isolation choices, opens relevant Android system settings when direct control is restricted, and verifies the radio/connectivity state exposed by the OS. Include full-isolation guidance and a guided path that lets the user choose which connectivity to disable. Pause GEE acquisition when the user selects isolation if continued scanning conflicts with the chosen protection state. Clearly state that ordinary Android apps cannot freely toggle every radio or Airplane Mode, and radio isolation does not guarantee protection from every form of observation.
 
 ## Shared pipeline
 
@@ -127,12 +144,12 @@ No automatic expiry is enabled initially. Manual confirmed clearing is the ordin
 - Live feed: time, adapter, broad class, signal measurement, scanner accuracy, and confidence; never expose raw device identifiers.
 - Map: scanner observation points by default. Estimated emitter locations appear only as a distinct overlay with uncertainty and method.
 - Evidence timeline: linked observations, assessment history, and reasons supporting or weakening a hypothesis.
-- Controls: Start, Stop, adapter enable/disable, and Clear Records with confirmation.
-- No export control in the initial release.
+- Controls: Start, Stop, adapter enable/disable, Protect My Phone, Active Response (authorized alert/diagnostic only), and Clear Records with confirmation.
+- No automatic export control in the initial release.
 
 ## Safety, privacy, and inference constraints
 
-- Receive-only operation: no transmission, jamming, impersonation, probing, flooding, deauthentication, pairing, or unauthorized connection.
+- Acquisition adapters remain receive-only. The separate transmit module is limited to authenticated alerts and harmless diagnostics for paired, user-owned or explicitly authorized receivers. No jamming, interference, impersonation, spoofing, probing, flooding, deauthentication, exploit delivery, or unauthorized connection.
 - No subscriber identifiers, communications content, application payloads, or personal handset tracking.
 - Pseudonymize radio addresses at the sensor edge; rotate keys and limit correlation windows where feasible.
 - Do not identify a person or infer ownership from a radio observation.
@@ -147,12 +164,16 @@ No automatic expiry is enabled initially. Manual confirmed clearing is the ordin
 3. Wi-Fi + BLE: passive metadata adapters, OS throttling/permission handling, address pseudonymization, rotating-identifier tests.
 4. Live UI: scanner state, adapter health, observation feed, scanner-position map, local evidence timeline.
 5. Clear Records: confirmation dialog, stop-before-delete, transactional deletion, minimal clear audit, and tests proving all evidence tables/caches are cleared.
-6. External SDR: capability interface and one validated USB-OTG receiver integration; no assumption of universal compatibility.
-7. Correlation and validation: multi-session/multi-position tests, confidence calibration, false-positive review, field validation with known benign sources.
+6. Defensive response: Protect My Phone guidance and OS-state verification; authenticated alert/diagnostic transport to paired authorized receivers; acknowledgement validation and local audit tests.
+7. External SDR: capability interface and one validated USB-OTG receiver integration; no assumption of universal compatibility. Any transmit-capable hardware requires separate compliance and safety review before activation.
+8. Correlation and validation: multi-session/multi-position tests, confidence calibration, false-positive review, field validation with known benign sources.
 
 ## Verification checklist
 
-- No adapter transmits or initiates a connection.
+- Acquisition adapters never transmit or initiate connections. The separate active-response module transmits only to paired, user-owned or explicitly authorized receivers.
+- Transmission is disabled by default, authenticated, purpose-limited, acknowledged where supported, and locally audited.
+- No third-party disruption, jamming, spoofing, deauthentication, flooding, exploit delivery, or unauthorized probing is possible.
+- Protect My Phone accurately reports which radios are disabled, enabled, unavailable, or unverified; it never claims complete isolation without evidence.
 - Every observation has timestamp and adapter provenance.
 - Location fixes include timestamp and accuracy; stale/missing fixes are never represented as current.
 - Scanner coordinates are never displayed as emitter coordinates.
