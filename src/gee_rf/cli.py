@@ -6,7 +6,8 @@ import json
 import sys
 from pathlib import Path
 
-from .analyzer import Observation, build_report
+from .analyzer import Observation
+from .reporting import build_detailed_report
 
 
 def load_jsonl(path: str) -> list[Observation]:
@@ -34,11 +35,11 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     analyze = sub.add_parser("analyze", help="analyze receive-only scanner JSONL")
     analyze.add_argument("input", help="JSONL file path, or - for stdin")
-    analyze.add_argument("--json-out", help="optional path for a JSON report")
+    analyze.add_argument("--json-out", help="optional path for a privacy-redacted JSON report")
     args = parser.parse_args(argv)
 
     try:
-        report = build_report(load_jsonl(args.input))
+        report = build_detailed_report(load_jsonl(args.input))
     except (OSError, ValueError) as exc:
         print(f"gee: {exc}", file=sys.stderr)
         return 2
@@ -54,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
             + "; ".join(finding["reasons"])
         )
     if args.json_out:
-        print(f"Full report written to {args.json_out}")
+        print(f"Full privacy-redacted report written to {args.json_out}")
     return 0
 
 
