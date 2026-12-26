@@ -1,7 +1,7 @@
 """Extended passive-observation reporting and privacy-safe serialization."""
 from __future__ import annotations
 
-import hashlib
+import secrets
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from statistics import median
@@ -38,11 +38,6 @@ def sanitize_metadata(value: Any) -> Any:
     return value
 
 
-def _pseudonym(kind: str, value: Any) -> str:
-    digest = hashlib.sha256(str(value).encode("utf-8")).hexdigest()[:12]
-    return f"{kind}-{digest}"
-
-
 def _signal_stats(values: list[float]) -> dict[str, float | None]:
     if not values:
         return {"min_dbm": None, "max_dbm": None, "mean_dbm": None, "median_dbm": None}
@@ -62,6 +57,14 @@ def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
     duration = max(0.0, (timestamps[-1] - timestamps[0]).total_seconds()) if len(timestamps) > 1 else 0.0
     intervals = [(right - left).total_seconds() for left, right in zip(timestamps, timestamps[1:])]
     technology_counts = Counter(item.technology for item in observations)
+    sensor_ids = {
+        value: "sensor-" + secrets.token_hex(6)
+        for value in {item.sensor_id for item in observations}
+    }
+    source_ids = {
+        value: "source-" + secrets.token_hex(6)
+        for value in {item.source_id for item in observations}
+    }
     sensor_counts = Counter(item.sensor_id for item in observations)
     source_counts = Counter(item.source_id for item in observations)
     rssi = [item.rssi_dbm for item in observations if item.rssi_dbm is not None]
@@ -83,7 +86,7 @@ def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
         },
         "technology_counts": dict(sorted(technology_counts.items())),
         "sensor_counts": {
-            _pseudonym("sensor", key): count for key, count in sorted(sensor_counts.items())
+            sensor_ids[key]: count for key, count in sorted(sensor_counts.items())
         },
         "unique_source_pseudonyms": len(source_counts),
         "signal_strength": _signal_stats(rssi),
@@ -100,8 +103,6 @@ def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
         },
     })
 
-    sensor_ids = {item.sensor_id: _pseudonym("sensor", item.sensor_id) for item in observations}
-    source_ids = {item.source_id: _pseudonym("source", item.source_id) for item in observations}
     for rendered, original in zip(report["observations"], observations):
         rendered["sensor_id"] = sensor_ids[original.sensor_id]
         rendered["source_id"] = source_ids[original.source_id]
@@ -112,12 +113,12 @@ def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
         rendered["longitude"] = None
 
     for finding in report.get("cellular_findings", []):
-        finding["sensor_id"] = sensor_ids.get(finding.get("sensor_id"), _pseudonym("sensor", finding.get("sensor_id")))
-        finding["source_id"] = source_ids.get(finding.get("source_id"), _pseudonym("source", finding.get("source_id")))
+        finding["sensor_id"] = sensor_ids.get(finding.get("sensor_id"), "sensor-unknown")
+        finding["source_id"] = source_ids.get(finding.get("source_id"), "source-unknown")
         finding["cell_identity"] = None
     for item in report.get("mobility", []):
-        item["sensor_id"] = sensor_ids.get(item.get("sensor_id"), _pseudonym("sensor", item.get("sensor_id")))
-        item["source_id"] = source_ids.get(item.get("source_id"), _pseudonym("source", item.get("source_id")))
+        item["sensor_id"] = sensor_ids.get(item.get("sensor_id"), "sensor-unknown")
+        item["source_id"] = source_ids.get(item.get("source_id"), "source-unknown")
 
     report["privacy"] = {
         "report_metadata_redaction": "enabled",
@@ -129,7 +130,7 @@ def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
             "precise sensor coordinates",
         ],
         "note": (
-            "Sensor and source IDs are one-way pseudonyms in this report. Raw identifiers "
+            "Sensor and source IDs are random per-report pseudonyms and cannot be correlated across exports. Raw identifiers "
             "and precise cell identity fields are omitted. Redaction is key-name based "
             "and cannot guarantee removal of identifiers embedded in arbitrary free text."
         ),
