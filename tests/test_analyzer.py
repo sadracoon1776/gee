@@ -75,3 +75,13 @@ def test_bearing_variation_is_only_possible_motion():
     result = mobility_summary([first, second])
     assert result[0]["motion"] == "possible_moving_emitter"
     assert result[0]["confidence"] == "low"
+
+
+
+def test_explicit_scanner_hints_distinguish_vehicle_pc_and_wifi_client():
+    vehicle = obs("bluetooth", metadata={"device_class": "vehicle"})
+    pc = obs("wifi", metadata={"device_class": "computer"})
+    client = obs("wifi", metadata={"kind": "client"})
+    assert classify(vehicle) == "possible_vehicle_emitter"
+    assert classify(pc) == "computer_endpoint"
+    assert classify(client) == "wifi_client"
