@@ -213,7 +213,12 @@ class MainActivity : ComponentActivity() {
         sb.append("\nPrivacy: records are stored locally on this device. No network upload is performed.")
 
         val old = prefs.getString("history_csv", "") ?: ""
+        val malformedLegacyRows = ScanHistoryCsv.malformedRowCount(old)
         val combined = ScanHistoryCsv.append(old, csv.toString())
+        if (malformedLegacyRows > 0) {
+            sb.append("\\n\\nLEGACY HISTORY WARNING: ").append(malformedLegacyRows)
+                .append(" row(s) have malformed CSV field counts. They were preserved unchanged for manual review; concatenated rows cannot be safely reconstructed.")
+        }
         prefs.edit().putString("history_csv", combined).apply()
         exportButton.isEnabled = combined.isNotBlank()
         finishScan(sb.toString())
