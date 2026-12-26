@@ -3,6 +3,7 @@ package com.example.cellularguardian
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.telephony.*
@@ -294,7 +295,14 @@ class MainActivity : ComponentActivity() {
             else -> "UNKNOWN"
         }
         val signalValue = if (signal.dbm == CellInfo.UNAVAILABLE) "Unavailable" else signal.dbm.toString()
-        val ageMs = (SystemClock.elapsedRealtime() - cell.timestampMillis).coerceAtLeast(0L)
+        // getTimestampMillis() was added in API 30; this app supports API 29.
+        // The older getTimeStamp() returns nanoseconds in the same boot-time base.
+        val cellTimestampMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            cell.timestampMillis
+        } else {
+            cell.timeStamp / 1_000_000L
+        }
+        val ageMs = (SystemClock.elapsedRealtime() - cellTimestampMs).coerceAtLeast(0L)
         val observedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US)
             .format(Date(System.currentTimeMillis() - ageMs))
         return CellRecord(
