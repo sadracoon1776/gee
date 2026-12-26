@@ -18,6 +18,8 @@ _SENSITIVE_KEY_PARTS = (
     "mac", "bssid", "bluetooth_address", "device_id", "serial",
     "hostname", "host_name", "ip_address", "ipv4", "ipv6",
     "advertising_id", "ssid", "device_name", "owner_name",
+    "mac_address", "wifi_mac", "bt_address", "hardware_address",
+    "serial_number", "network_name", "ipaddr", "user_name",
 )
 
 
