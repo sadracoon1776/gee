@@ -141,3 +141,63 @@ def test_cellular_identity_change_within_session_remains_a_weak_finding():
     findings = analyze_cellular([first, later])
     assert len(findings) == 1
     assert findings[0]["risk_score"] == 15
+
+
+def test_bearing_span_wraps_across_north_and_keeps_multipath_caveat():
+    first = obs(
+        source="beacon-wrap",
+        technology="bluetooth",
+        bearing_deg=350,
+        latitude=43.0,
+        longitude=-78.0,
+    )
+    second = obs(
+        source="beacon-wrap",
+        technology="bluetooth",
+        timestamp="2026-12-26T12:00:10Z",
+        bearing_deg=10,
+        latitude=43.0,
+        longitude=-78.0,
+    )
+    result = mobility_summary([first, second])[0]
+
+    assert result["bearing_span_deg"] == 20.0
+    assert result["motion"] == "possible_moving_emitter"
+    assert result["confidence"] == "low"
+    assert "multipath can mimic motion" in result["explanation"]
+
+
+def test_sensor_position_change_is_not_misreported_as_emitter_motion():
+    first = obs(
+        source="beacon-moved-sensor",
+        technology="bluetooth",
+        bearing_deg=10,
+        latitude=43.0,
+        longitude=-78.0,
+    )
+    second = obs(
+        source="beacon-moved-sensor",
+        technology="bluetooth",
+        timestamp="2026-12-26T12:00:10Z",
+        bearing_deg=80,
+        latitude=43.002,
+        longitude=-78.0,
+    )
+    result = mobility_summary([first, second])[0]
+
+    assert result["motion"] == "inconclusive_sensor_or_emitter_motion"
+    assert result["confidence"] == "low"
+
+
+def test_rssi_variation_alone_remains_inconclusive_for_mobility():
+    first = obs(source="beacon-rssi", technology="bluetooth", rssi_dbm=-90)
+    second = obs(
+        source="beacon-rssi",
+        technology="bluetooth",
+        timestamp="2026-12-26T12:00:10Z",
+        rssi_dbm=-60,
+    )
+    result = mobility_summary([first, second])[0]
+
+    assert result["motion"] == "inconclusive_signal_variation"
+    assert result["confidence"] == "low"
