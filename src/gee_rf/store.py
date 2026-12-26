@@ -168,7 +168,11 @@ class ObservationStore:
             params.append(normalized)
 
         epoch_expr = "CAST(strftime('%s', timestamp) AS INTEGER)"
-        bucket_expr = f"(({epoch_expr} / ?) * ?)"
+        # SQLite integer division truncates toward zero. Normalize the modulo
+        # remainder first so negative epochs use mathematical floor buckets.
+        bucket_expr = (
+            f"((({epoch_expr} - (({epoch_expr} % ? + ?) % ?)) / ?) * ?)"
+        )
         sql = f"""
             SELECT {bucket_expr} AS window_epoch,
                    technology,
@@ -184,7 +188,10 @@ class ObservationStore:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " GROUP BY window_epoch, technology ORDER BY window_epoch, technology"
 
-        query_params = [window_seconds, window_seconds, *params]
+        query_params = [
+            window_seconds, window_seconds, window_seconds,
+            window_seconds, window_seconds, *params,
+        ]
         for row in self._connection.execute(sql, query_params):
             epoch = int(row["window_epoch"])
             yield {
