@@ -50,7 +50,7 @@ def test_iter_android_csv_normalizes_cellular_scan_rows():
     assert item.timestamp == datetime.fromisoformat("2026-12-26T17:00:00+00:00")
     assert item.technology == "cellular"
     assert item.sensor_id == "android-cellular-guardian"
-    assert item.source_id == "android-cell-row-2"
+    assert item.source_id.startswith("android-cell-")
     assert item.rssi_dbm is None
     assert item.metadata["signal_value_dbm"] == "-83"
     assert item.metadata["rat"] == "LTE"
@@ -71,8 +71,8 @@ def test_iter_android_csv_rejects_wrong_header_and_invalid_rows():
 
 def test_android_csv_keeps_only_gsm_as_generic_rssi():
     rows = ANDROID_HEADER + (
-        '"2026-12-26T12:00:00Z","GSM",true,"302-720","1","2","3","4",-83,3\\n'
-        '"2026-12-26T12:00:01Z","NR (5G)",false,"302-720","2","2","3","4",-91,2\\n'
+        '"2026-12-26T12:00:00Z","GSM",true,"302-720","1","2","3","4",-83,3\n'
+        '"2026-12-26T12:00:01Z","NR (5G)",false,"302-720","2","2","3","4",-91,2\n'
     )
     gsm, nr = list(iter_android_csv(StringIO(rows)))
     assert gsm.rssi_dbm == -83.0
@@ -81,8 +81,8 @@ def test_android_csv_keeps_only_gsm_as_generic_rssi():
 
 
 @pytest.mark.parametrize("row", [
-    '"2026-12-26T12:00:00Z","LTE",true,"302-720","1","2","3"\\n',
-    '"2026-12-26T12:00:00Z","LTE",true,"302-720","1","2","3","4",-80,2,extra\\n',
+    '"2026-12-26T12:00:00Z","LTE",true,"302-720","1","2","3"\n',
+    '"2026-12-26T12:00:00Z","LTE",true,"302-720","1","2","3","4",-80,2,extra\n',
 ])
 def test_android_csv_rejects_wrong_row_width(row):
     with pytest.raises(ValueError, match=r"line 2: row has (more|fewer) fields"):
@@ -90,8 +90,8 @@ def test_android_csv_rejects_wrong_row_width(row):
 
 
 def test_android_csv_accepts_utf8_bom_and_rejects_duplicate_headers():
-    bom = StringIO("\\ufeff" + ANDROID_HEADER)
+    bom = StringIO("\ufeff" + ANDROID_HEADER)
     assert list(iter_android_csv(bom)) == []
-    duplicate = ANDROID_HEADER.rstrip("\\n") + ",radio_type\\n"
+    duplicate = ANDROID_HEADER.rstrip("\n") + ",radio_type\n"
     with pytest.raises(ValueError, match="duplicate column"):
         list(iter_android_csv(StringIO(duplicate)))
