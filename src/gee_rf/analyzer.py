@@ -65,21 +65,22 @@ def _optional_float(value: Any) -> float | None:
 
 
 def classify(obs: Observation) -> str:
-    """Classify the observed emitter family from scanner-supplied metadata."""
+    """Classify an emitter using only explicit scanner-supplied hints."""
+    hint = str(obs.metadata.get("device_class", "")).lower()
+    if hint in {"vehicle", "car", "moving_platform"}:
+        return "possible_vehicle_emitter"
+    if hint in {"computer", "pc", "laptop", "desktop"}:
+        return "computer_endpoint"
     if obs.technology == "cellular":
         kind = str(obs.metadata.get("kind", "")).lower()
         if kind in {"handset", "ue", "mobile"}:
             return "cellular_handset"
         return "cellular_infrastructure"
     if obs.technology == "wifi":
-        return "wifi_access_point"
+        kind = str(obs.metadata.get("kind", "")).lower()
+        return "wifi_client" if kind in {"client", "station"} else "wifi_access_point"
     if obs.technology == "bluetooth":
         return "bluetooth_device"
-    hint = str(obs.metadata.get("device_class", "")).lower()
-    if hint in {"vehicle", "car", "moving_platform"}:
-        return "possible_vehicle_emitter"
-    if hint in {"computer", "pc", "laptop"}:
-        return "computer_or_wifi_client"
     return "unknown_rf_emitter"
 
 
