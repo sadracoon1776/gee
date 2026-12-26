@@ -53,3 +53,16 @@ class ScanHistoryCsvTest {
         ScanHistoryCsv.append("", "$header\n", maxRows = 0)
     }
 }
+
+    @Test
+    fun flagsMalformedLegacyRowsWithoutDiscardingThem() {
+        val legacyHeader = "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level"
+        val validLegacyRow = "2026-12-26T12:00:00Z,LTE,true,302-720,123,77,10,66586,,3"
+        val malformed = "concatenated-row-with-no-reliable-boundary"
+        val history = "$legacyHeader\n$validLegacyRow\n$malformed\n"
+
+        assertEquals(1, ScanHistoryCsv.malformedRowCount(history))
+        val repaired = ScanHistoryCsv.append(history, "$header\nnew-row\n")
+        assert(repaired.contains(validLegacyRow))
+        assert(repaired.contains(malformed))
+    }
