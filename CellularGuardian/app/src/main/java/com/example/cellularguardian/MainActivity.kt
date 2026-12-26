@@ -216,7 +216,7 @@ class MainActivity : ComponentActivity() {
         val malformedLegacyRows = ScanHistoryCsv.malformedRowCount(old)
         val combined = ScanHistoryCsv.append(old, csv.toString())
         if (malformedLegacyRows > 0) {
-            sb.append("\\n\\nLEGACY HISTORY WARNING: ").append(malformedLegacyRows)
+            sb.append("\n\nLEGACY HISTORY WARNING: ").append(malformedLegacyRows)
                 .append(" row(s) have malformed CSV field counts. They were preserved unchanged for manual review; concatenated rows cannot be safely reconstructed.")
         }
         prefs.edit().putString("history_csv", combined).apply()
