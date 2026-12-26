@@ -65,7 +65,7 @@ def test_iter_android_csv_rejects_wrong_header_and_invalid_rows():
         list(iter_android_csv(StringIO("time,radio\n")))
 
     invalid = ANDROID_HEADER + '"2026-12-26T12:00:00","LTE",true,"302-720","1","2","3","4",-80,2\n'
-    with pytest.raises(ValueError, match=r"line 2: scan_time must include a timezone"):
+    with pytest.raises(ValueError, match=r"line 2: observation timestamp must include a timezone"):
         list(iter_android_csv(StringIO(invalid)))
 
 
