@@ -51,3 +51,36 @@ fields, and scanner metadata. Keep it access-controlled and review exports.
 This persistence layer makes ingestion bounded-memory; the existing aggregate
 report and anomaly functions still require a selected observation set in memory.
 A later streaming aggregation pass can remove that remaining limitation.
+
+
+## Database maintenance
+
+Check SQLite integrity without changing observations:
+
+```bash
+gee db-check --db observations.sqlite3
+```
+
+Create a consistent backup using SQLite's online backup API, including when
+the source database is open in WAL mode. The destination must be a new path;
+an existing backup is never silently overwritten:
+
+```bash
+gee db-backup --db observations.sqlite3 backups/observations-2026-12-26.sqlite3
+```
+
+Retention is opt-in. The default command is a read-only preview:
+
+```bash
+gee prune-db --db observations.sqlite3 --before 2026-01-01T00:00:00Z
+```
+
+Only add `--confirm` when you intentionally want those observations deleted:
+
+```bash
+gee prune-db --db observations.sqlite3 --before 2026-01-01T00:00:00Z --confirm
+```
+
+The cutoff is exclusive and must include a timezone. Pruning is transactional
+and never runs implicitly during ingestion, analysis, or startup. Make and
+verify a backup before an intentional retention deletion.

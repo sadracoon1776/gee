@@ -197,3 +197,57 @@ def test_existing_database_is_upgraded_and_exact_reimport_is_skipped(tmp_path):
         assert store.count() == 1
         assert store.add_many([original]) == 0
         assert store.count() == 1
+
+
+def test_integrity_check_reports_ok():
+    with ObservationStore(":memory:") as store:
+        store.add_many([obs(0)])
+        assert store.integrity_check() == ("ok",)
+
+
+def test_online_backup_restores_all_observations(tmp_path):
+    db_path = tmp_path / "source.sqlite3"
+    backup_path = tmp_path / "backup.sqlite3"
+    with ObservationStore(db_path) as store:
+        store.add_many([obs(0), obs(1, "bluetooth")])
+        assert store.backup(backup_path) == backup_path
+        assert backup_path.exists()
+        assert store.integrity_check() == ("ok",)
+    with ObservationStore(backup_path) as restored:
+        assert restored.integrity_check() == ("ok",)
+        assert restored.count() == 2
+        assert [item.technology for item in restored.iter_observations()] == [
+            "wifi", "bluetooth"
+        ]
+
+
+def test_backup_refuses_to_overwrite_existing_destination(tmp_path):
+    db_path = tmp_path / "source.sqlite3"
+    backup_path = tmp_path / "existing.sqlite3"
+    backup_path.write_text("keep me", encoding="utf-8")
+    with ObservationStore(db_path) as store:
+        with pytest.raises(FileExistsError, match="already exists"):
+            store.backup(backup_path)
+    assert backup_path.read_text(encoding="utf-8") == "keep me"
+
+
+def test_retention_preview_does_not_delete_and_prune_requires_confirmation():
+    with ObservationStore(":memory:") as store:
+        store.add_many([obs(0), obs(1), obs(2)])
+        cutoff = datetime(2026, 12, 26, 12, 0, 2, tzinfo=timezone.utc)
+        assert store.retention_preview(cutoff) == 2
+        assert store.count() == 3
+        with pytest.raises(ValueError, match="confirm=True"):
+            store.prune_before(cutoff)
+        assert store.count() == 3
+        assert store.prune_before(cutoff, confirm=True) == 2
+        assert store.count() == 1
+        assert list(store.iter_observations())[0].source_id == "source-2"
+
+
+def test_retention_rejects_naive_cutoff_without_deleting():
+    with ObservationStore(":memory:") as store:
+        store.add_many([obs(0)])
+        with pytest.raises(ValueError, match="timezone"):
+            store.retention_preview(datetime(2026, 12, 26, 12, 0, 1))
+        assert store.count() == 1
