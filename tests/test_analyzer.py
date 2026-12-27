@@ -201,3 +201,20 @@ def test_rssi_variation_alone_remains_inconclusive_for_mobility():
 
     assert result["motion"] == "inconclusive_signal_variation"
     assert result["confidence"] == "low"
+
+
+
+def test_unavailable_cell_identity_sentinels_are_not_treated_as_real_cells():
+    item = obs(
+        technology="cellular",
+        metadata={
+            "mcc": "Unavailable",
+            "mnc": "302",
+            "tac": "Unknown",
+            "cell_id": "Unavailable",
+            "rat": "LTE",
+        },
+    )
+    from gee_rf.analyzer import analyze_cellular
+
+    assert analyze_cellular([item]) == []
