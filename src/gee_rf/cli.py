@@ -33,6 +33,9 @@ def main(argv: list[str] | None = None) -> int:
         "--timeline-limit", type=int, default=50,
         help="maximum recent events to print in the human-readable timeline (default: 50)",
     )
+    analyze.add_argument("--max-records", type=int, default=100_000,
+        help="maximum JSONL observations to load (default: 100000)",
+    )
 
     ingest = sub.add_parser("ingest", help="append receive-only JSONL observations to local SQLite")
     ingest.add_argument("input", help="JSONL file path, or - for stdin")
