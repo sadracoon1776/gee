@@ -41,8 +41,21 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
             if (uri != null) {
                 val history = prefs.getString("history_csv", "") ?: ""
-                contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(history) }
-                showMessage(output.text.toString() + "\n\nCSV export saved.")
+                val exportError = try {
+                    val stream = contentResolver.openOutputStream(uri)
+                        ?: throw java.io.IOException("Android could not open the selected export destination.")
+                    stream.bufferedWriter(Charsets.UTF_8).use { it.write(history) }
+                    null
+                } catch (error: Exception) {
+                    error.localizedMessage ?: "Unknown file-writing error."
+                }
+                showMessage(
+                    output.text.toString() + if (exportError == null) {
+                        "\n\nCSV export saved."
+                    } else {
+                        "\n\nCSV export failed: $exportError"
+                    }
+                )
             }
         }
 
@@ -175,7 +188,7 @@ class MainActivity : ComponentActivity() {
         cells.forEachIndexed { index, cell ->
             val record = describeCell(cell)
             if (record.plmn.isNotBlank()) plmns.add(record.plmn)
-            if (record.radio == "GSM" || record.radio == "CDMA") saw2g = true
+            if (record.radio == "GSM") saw2g = true
 
             sb.append("CELL ").append(index + 1).append("\n")
             sb.append("Radio: ").append(record.radio).append("\n")
@@ -207,7 +220,7 @@ class MainActivity : ComponentActivity() {
 
         sb.append("REVIEW NOTES\n")
         if (plmns.size > 1) sb.append("• Multiple PLMN identities appeared in this snapshot. This can be normal (roaming, shared infrastructure, neighboring networks); verify against a trusted source.\n")
-        if (saw2g) sb.append("• A 2G/CDMA-class record was reported. Its presence alone does not prove a downgrade attack.\n")
+        if (saw2g) sb.append("• A GSM (2G) record was reported. Its presence alone does not prove a downgrade attack. CDMA technology is reported separately.\n")
         if (plmns.isEmpty()) sb.append("• Network identity was unavailable for the reported records.\n")
         sb.append("• Unknown or neighboring cells are not automatically suspicious.\n")
         sb.append("• This snapshot cannot confirm or rule out an IMSI catcher or jammer.\n")
