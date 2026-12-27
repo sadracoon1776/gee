@@ -22,7 +22,7 @@ def test_report_adds_time_series_and_quality_metrics():
     ]
     report = build_detailed_report(items)
 
-    assert report["report_version"] == 3
+    assert report["report_version"] == 4
     assert report["summary"]["observation_count"] == 2
     assert report["summary"]["duration_seconds"] == 2.0
     assert report["summary"]["average_observations_per_second"] == 1.0
