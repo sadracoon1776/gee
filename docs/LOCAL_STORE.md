@@ -218,3 +218,21 @@ The terminal timeline defaults to the 50 most recent events. Use
 `--timeline-limit N` to change the cap. A non-positive limit is rejected.
 The JSON report continues to use its own configurable `timeline_limit`
 (default 1,000). Neither view prints raw cell identity or scanner metadata.
+
+
+
+## Standalone HTML investigation reports
+
+Use `gee analyze capture.jsonl --html-out report.html` to create a
+self-contained HTML report that can be opened locally or printed to PDF from a
+browser. It includes an overview, technology counts, cellular findings and
+rule evidence, data-quality/timeline conditions, report-level corroboration
+limitations, the bounded event timeline, and privacy warnings. No external
+fonts, scripts, stylesheets, images, or network requests are required.
+
+The renderer HTML-escapes all report values before insertion. The report uses
+the same privacy-redacted data model as JSON output: it does not intentionally
+include raw cell identity, precise coordinates, or original sensor/source
+identifiers. Redaction remains key-name based, so inspect free text before
+sharing. HTML export is opt-in and does not replace the original capture or
+JSON report.

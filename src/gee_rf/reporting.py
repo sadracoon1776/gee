@@ -1,6 +1,7 @@
 """Extended passive-observation reporting and privacy-safe serialization."""
 from __future__ import annotations
 
+import html
 import secrets
 import string
 from collections import Counter, defaultdict
@@ -609,3 +610,123 @@ def build_detailed_report(
         "they do not measure RF airtime or network throughput."
     )
     return report
+
+
+
+def render_html_report(report: dict[str, Any]) -> str:
+    """Render a self-contained, escaped, privacy-redacted HTML investigation report."""
+    esc = lambda value: html.escape("—" if value is None else str(value), quote=True)
+
+    def metric(label: str, value: Any) -> str:
+        return (
+            '<div class="metric"><span>' + esc(label) + '</span><strong>'
+            + esc(value) + '</strong></div>'
+        )
+
+    def table(headers: list[str], rows: list[list[Any]]) -> str:
+        head = "".join("<th>" + esc(value) + "</th>" for value in headers)
+        body = "".join(
+            "<tr>" + "".join("<td>" + esc(value) + "</td>" for value in row) + "</tr>"
+            for row in rows
+        )
+        if not rows:
+            body = '<tr><td colspan="' + str(len(headers)) + '">No records</td></tr>'
+        return '<div class="table-wrap"><table><thead><tr>' + head + "</tr></thead><tbody>" + body + "</tbody></table></div>"
+
+    summary = report.get("summary", {})
+    signal = summary.get("signal_strength", {})
+    technologies = summary.get("technology_counts", {})
+    technology_rows = [[name, count] for name, count in sorted(technologies.items())]
+    findings = report.get("cellular_findings", [])
+    finding_rows = []
+    for finding in findings:
+        evidence = finding.get("evidence", [])
+        evidence_text = "; ".join(
+            f"{item.get('rule_id', 'rule')} ({item.get('points', '?')} pts): "
+            f"{item.get('interpretation', item.get('explanation', ''))}"
+            for item in evidence
+        )
+        finding_rows.append([
+            finding.get("level", "").upper(), finding.get("risk_score"),
+            finding.get("confidence"), finding.get("sensor_id"),
+            finding.get("source_id"), "; ".join(finding.get("reasons", [])),
+            evidence_text,
+        ])
+    quality = report.get("evidence_assessment", {}).get("findings", [])
+    quality_rows = [[
+        item.get("rule_id"), item.get("category"), item.get("metric"),
+        item.get("observed_count"), item.get("confidence"), item.get("explanation"),
+    ] for item in quality]
+    timeline = report.get("event_timeline", {})
+    timeline_rows = []
+    for event in timeline.get("events", []):
+        timeline_rows.append([
+            event.get("timestamp"), event.get("technology", "").upper(),
+            event.get("signal_dbm"), event.get("sensor_id"), event.get("source_id"),
+            event.get("event_type"),
+        ])
+        for item in event.get("cellular_findings", []):
+            timeline_rows.append([
+                "↳ " + str(item.get("level", "")).upper(),
+                ", ".join(item.get("rule_ids", [])), item.get("triage_score"),
+                item.get("confidence"), item.get("summary"), "",
+            ])
+    corroboration = report.get("corroboration_assessment", {})
+    limitations = corroboration.get("limitations", [])
+    limitation_html = "".join("<li>" + esc(item) + "</li>" for item in limitations)
+    privacy = report.get("privacy", {})
+    metadata = (
+        '<p class="muted">Report version ' + esc(report.get("report_version"))
+        + ' · Generated ' + esc(report.get("generated_at")) + '</p>'
+    )
+    summary_html = "".join([
+        metric("Observations", summary.get("observation_count", 0)),
+        metric("Cellular findings", len(findings)),
+        metric("Unique sources", summary.get("unique_source_pseudonyms", 0)),
+        metric("Duration (seconds)", summary.get("duration_seconds")),
+        metric("Mean signal (dBm)", signal.get("mean_dbm")),
+        metric("Median signal (dBm)", signal.get("median_dbm")),
+    ])
+    return """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GEE Passive RF Investigation Report</title>
+<style>
+:root{color-scheme:light;--ink:#17212b;--muted:#5d6873;--line:#d9e0e6;--panel:#f4f7f9;--accent:#245b78}
+*{box-sizing:border-box}body{margin:0;background:#eef2f5;color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1120px;margin:32px auto;padding:0 20px}.sheet{background:white;border:1px solid var(--line);border-radius:12px;padding:28px;box-shadow:0 8px 28px #17212b0d}
+h1{margin:0;font-size:28px}h2{font-size:19px;margin:30px 0 10px;border-bottom:1px solid var(--line);padding-bottom:8px}
+p{margin:8px 0}.muted{color:var(--muted);font-size:13px}.warning{background:#fff8e8;border-left:4px solid #bd8424;padding:14px;margin:18px 0}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:18px 0}
+.metric{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+.metric span{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:20px;overflow-wrap:anywhere}
+.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;vertical-align:top;padding:9px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{background:var(--panel);font-weight:650}ul{padding-left:22px}.footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+@media print{body{background:white}.sheet{border:0;box-shadow:none;padding:0}main{margin:0;max-width:none}.warning{break-inside:avoid}tr{break-inside:avoid}h2{break-after:avoid}}
+</style></head><body><main><article class="sheet">
+<header><h1>GEE · Passive RF Investigation Report</h1>""" + metadata + """
+<div class="warning"><strong>Interpretation warning.</strong> """ + esc(report.get("disclaimer")) + """</div>
+<section><h2>Overview</h2><div class="metrics">""" + summary_html + """</div>
+<p><strong>Capture range:</strong> """ + esc(summary.get("time_range_start")) + " to " + esc(summary.get("time_range_end")) + """</p>
+""" + table(["Technology", "Observations"], technology_rows) + """</section>
+<section><h2>Cellular findings</h2>
+""" + table(["Level", "Triage score", "Confidence", "Sensor", "Source", "Finding", "Rule evidence / benign context"], finding_rows) + """
+<p class="muted">Scores are weighted triage heuristics, not probabilities. Metadata-only cellular rule confidence is intentionally low.</p></section>
+<section><h2>Data-quality and timeline evidence</h2>
+""" + table(["Rule", "Category", "Metric", "Count", "Confidence", "Explanation"], quality_rows) + """
+<p>""" + esc(report.get("evidence_assessment", {}).get("scope_note")) + """</p></section>
+<section><h2>Report-level corroboration</h2>
+""" + table(["Measure", "Count"], [
+    [key.replace("_", " "), value] for key, value in corroboration.items()
+    if key.endswith("_count") or key in ("persistent_group_count", "groups_with_multiple_sensor_labels")
+]) + """
+<p>""" + esc(corroboration.get("interpretation")) + """</p><ul>""" + limitation_html + """</ul></section>
+<section><h2>Event timeline</h2>
+<p class="muted">Showing """ + esc(timeline.get("included_event_count", 0)) + " of " + esc(timeline.get("event_count", 0)) + " events; " + esc(timeline.get("omitted_event_count", 0)) + """ older events omitted. """ + esc(timeline.get("note")) + """</p>
+""" + table(["Timestamp / event", "Technology / rule IDs", "Signal / score", "Sensor / confidence", "Source / summary", "Type"], timeline_rows) + """</section>
+<section><h2>Privacy and sharing</h2><p><strong>Redaction:</strong> """ + esc(privacy.get("report_metadata_redaction")) + """ · <strong>Pseudonymization:</strong> """ + esc(privacy.get("identifier_pseudonymization")) + """</p>
+<p>Redacted categories: """ + esc(", ".join(privacy.get("redacted_field_categories", []))) + """</p>
+<p>""" + esc(privacy.get("note")) + """</p>
+<p class="warning">Review this report before sharing. Redaction is key-name based and cannot guarantee removal of identifiers embedded in arbitrary free text. Keep original captures and local databases access-controlled.</p></section>
+<footer class="footer">GEE is a receive-only metadata analysis tool. Findings are investigative leads, not proof of a fake cell, malicious operator, or security incident. Metrics do not measure RF airtime or network throughput.</footer>
+</article></main></body></html>"""

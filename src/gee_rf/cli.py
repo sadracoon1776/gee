@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .ingest import iter_android_csv, iter_jsonl
-from .reporting import build_detailed_report
+from .reporting import build_detailed_report, render_html_report
 from .store import ObservationStore
 
 
@@ -28,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     analyze = sub.add_parser("analyze", help="analyze receive-only scanner JSONL")
     analyze.add_argument("input", help="JSONL file path, or - for stdin")
     analyze.add_argument("--json-out", help="optional path for a privacy-redacted JSON report")
+    analyze.add_argument("--html-out", help="optional path for a self-contained HTML investigation report")
     analyze.add_argument(
         "--timeline-limit", type=int, default=50,
         help="maximum recent events to print in the human-readable timeline (default: 50)",
@@ -106,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
         rendered = json.dumps(report, indent=2, default=str)
         if args.json_out:
             Path(args.json_out).write_text(rendered + "\n", encoding="utf-8")
+        if args.html_out:
+            Path(args.html_out).write_text(render_html_report(report), encoding="utf-8")
         print(json.dumps(report["summary"], indent=2))
         for finding in report["cellular_findings"]:
             print(
@@ -136,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
         if args.json_out:
             print(f"Full privacy-redacted report written to {args.json_out}")
+        if args.html_out:
+            print(f"Privacy-redacted HTML report written to {args.html_out}")
         return 0
     except (OSError, ValueError, sqlite3.Error) as exc:
         print(f"gee: {exc}", file=sys.stderr)

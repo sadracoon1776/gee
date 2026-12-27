@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from gee_rf.analyzer import Observation
-from gee_rf.reporting import build_detailed_report, sanitize_metadata
+from gee_rf.reporting import build_detailed_report, render_html_report, sanitize_metadata
 
 
 def observation(timestamp, source="src-a", technology="wifi", rssi=-60, metadata=None):
@@ -359,3 +359,26 @@ def test_event_timeline_rejects_zero_limit():
     item = observation("2026-12-26T12:00:00+00:00")
     with pytest.raises(ValueError, match="timeline_limit"):
         build_detailed_report([item], timeline_limit=0)
+
+
+
+def test_html_report_is_self_contained_readable_and_escapes_untrusted_text():
+    item = observation(
+        "2026-12-26T12:00:00+00:00",
+        technology="cellular",
+        metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                  "cell_id": "secret-cell", "rat": "GSM", "encryption": "NONE"},
+    )
+    report = build_detailed_report([item])
+    report["disclaimer"] = "<script>alert('xss')</script>"
+    rendered = render_html_report(report)
+
+    assert rendered.startswith("<!doctype html>")
+    assert "GEE · Passive RF Investigation Report" in rendered
+    assert "Cellular findings" in rendered
+    assert "Event timeline" in rendered
+    assert "Privacy and sharing" in rendered
+    assert "&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;" in rendered
+    assert "<script>alert(" not in rendered
+    assert "secret-cell" not in rendered
+    assert "302" not in rendered

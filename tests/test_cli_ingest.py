@@ -110,3 +110,22 @@ def test_analyze_cli_rejects_nonpositive_timeline_limit(tmp_path, capsys):
     source.write_text("", encoding="utf-8")
     assert main(["analyze", str(source), "--timeline-limit", "0"]) == 2
     assert "timeline_limit" in capsys.readouterr().err
+
+
+
+def test_analyze_cli_writes_self_contained_html_report(tmp_path, capsys):
+    source = tmp_path / "capture.jsonl"
+    output = tmp_path / "report.html"
+    source.write_text(
+        '{"timestamp":"2026-12-26T12:00:00Z","sensor_id":"private-sensor",'
+        '"source_id":"private-source","technology":"cellular","rssi_dbm":-60,'
+        '"metadata":{"mcc":"302","mnc":"720","tac":"77","cell_id":"secret-cell"}}\\n',
+        encoding="utf-8",
+    )
+    assert main(["analyze", str(source), "--html-out", str(output)]) == 0
+    rendered = output.read_text(encoding="utf-8")
+    assert "<!doctype html>" in rendered
+    assert "Event timeline" in rendered
+    assert "secret-cell" not in rendered
+    assert "private-sensor" not in rendered
+    assert "HTML report written" in capsys.readouterr().out
