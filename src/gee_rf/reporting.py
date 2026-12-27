@@ -16,7 +16,8 @@ _SENSITIVE_KEY_PARTS = (
     "advertising_id", "ssid", "device_name", "owner_name",
     "mac_address", "wifi_mac", "bt_address", "hardware_address",
     "serial_number", "network_name", "ipaddr", "user_name",
-    "cell_id", "cellidentity", "mcc", "mnc", "tac", "lac",\n    "current_cell", "current_network", "previous_networks",
+    "cell_id", "cellidentity", "mcc", "mnc", "tac", "lac",
+    "current_cell", "current_network", "previous_networks",
 )
 
 
