@@ -75,7 +75,7 @@ class ObservationStore:
                      latitude, longitude, bearing_deg, metadata_json)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
-                        item.timestamp.astimezone(timezone.utc).isoformat(),
+                        _utc_iso(item.timestamp),
                         item.sensor_id, item.source_id, item.technology,
                         item.rssi_dbm, item.latitude, item.longitude,
                         item.bearing_deg,
