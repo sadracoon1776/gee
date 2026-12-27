@@ -132,3 +132,30 @@ def test_add_many_rejects_naive_timestamps_without_local_timezone_guessing():
         with pytest.raises(ValueError, match="timezone"):
             store.add_many([invalid])
         assert store.count() == 0
+
+
+def test_reimporting_exact_observations_is_idempotent():
+    original = obs(0, metadata={"channel": 6, "band": "2.4GHz"})
+    reordered = obs(0, metadata={"band": "2.4GHz", "channel": 6})
+    with ObservationStore(":memory:") as store:
+        assert store.add_many([original]) == 1
+        assert store.add_many([reordered]) == 0
+        assert store.count() == 1
+
+
+def test_distinct_observation_timestamps_are_not_deduplicated():
+    first = obs(0)
+    second = obs(0)
+    second.timestamp = datetime(2026, 12, 26, 12, 0, 1, tzinfo=timezone.utc)
+    with ObservationStore(":memory:") as store:
+        assert store.add_many([first, second]) == 2
+        assert store.count() == 2
+
+
+def test_reimport_deduplication_includes_measurement_values():
+    first = obs(0)
+    second = obs(0)
+    second.rssi_dbm = -61.0
+    with ObservationStore(":memory:") as store:
+        assert store.add_many([first, second]) == 2
+        assert store.count() == 2
