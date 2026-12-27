@@ -36,7 +36,7 @@ class ScanHistoryCsvTest {
     fun expandsValidLegacyRowsToCurrentColumnCount() {
         val legacyHeader = "scan_time,radio_type,registered,plmn,cell_id,area_code,pci,channel,signal_dbm,signal_level"
         val legacyRow = "2026-12-26T12:00:00Z,LTE,true,302-720,123,77,10,66586,,3"
-        val repaired = ScanHistoryCsv.append("$legacyHeader\\n$legacyRow\\n", "$header\\nnew-row\\n")
+        val repaired = ScanHistoryCsv.append("$legacyHeader\n$legacyRow\n", "$header\nnew-row\n")
         val rows = repaired.lineSequence().filter { it.isNotBlank() }.toList()
         assertEquals(header, rows.first())
         assertEquals(15, rows[1].count { it == ',' } + 1)
