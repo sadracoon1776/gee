@@ -218,6 +218,10 @@ def build_detailed_report(
         assessed_at=assessed_at or datetime.now(timezone.utc),
         stale_after_seconds=stale_after_seconds,
     )
+    temporal_assessment = _temporal_consistency_assessment(
+        observations,
+        gap_threshold_seconds=gap_threshold_seconds,
+    )
     report["summary"].update({
         "time_range_start": timestamps[0].isoformat() if timestamps else None,
         "time_range_end": timestamps[-1].isoformat() if timestamps else None,
@@ -228,6 +232,7 @@ def build_detailed_report(
             "mean": round(sum(intervals) / len(intervals), 3) if intervals else None,
             "max": round(max(intervals), 3) if intervals else None,
         },
+        "temporal_consistency": temporal_assessment,
         "technology_counts": dict(sorted(technology_counts.items())),
         "sensor_counts": {
             sensor_ids[key]: count for key, count in sorted(sensor_counts.items())
