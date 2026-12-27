@@ -12,7 +12,7 @@ from .analyzer import Observation
 
 def _utc_iso(value: datetime) -> str:
     if value.tzinfo is None:
-        raise ValueError("time filters must include a timezone")
+        raise ValueError("timestamps must include a timezone")
     return value.astimezone(timezone.utc).isoformat()
 
 
