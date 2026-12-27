@@ -80,3 +80,33 @@ def test_ingest_cli_imports_android_csv_into_local_store(tmp_path, capsys):
     assert rows[0].source_id.startswith("android-cell-")
     assert rows[0].metadata["registered"] is True
     assert rows[1].metadata["rat"] == "NR (5G)"
+
+
+
+def test_analyze_cli_prints_privacy_safe_timeline_and_cellular_evidence(tmp_path, capsys):
+    source = tmp_path / "capture.jsonl"
+    source.write_text(
+        '{"timestamp":"2026-12-26T12:00:00Z","sensor_id":"private-sensor",'
+        '"source_id":"private-source","technology":"cellular","rssi_dbm":-40,'
+        '"metadata":{"rat":"GSM","encryption":"NONE","mcc":"302",'
+        '"mnc":"720","tac":"77","cell_id":"secret-cell"}}\\n'
+        '{"timestamp":"2026-12-26T12:00:01Z","sensor_id":"private-sensor",'
+        '"source_id":"wifi-source","technology":"wifi","rssi_dbm":-60}\\n',
+        encoding="utf-8",
+    )
+
+    assert main(["analyze", str(source), "--timeline-limit", "1"]) == 0
+    output = capsys.readouterr().out
+    assert "EVENT TIMELINE (1/2 events; 1 older events omitted)" in output
+    assert "CELL-LEGACY-RAT" in output
+    assert "CELL-SECURITY-METADATA" in output
+    assert "secret-cell" not in output
+    assert "private-sensor" not in output
+    assert "private-source" not in output
+
+
+def test_analyze_cli_rejects_nonpositive_timeline_limit(tmp_path, capsys):
+    source = tmp_path / "capture.jsonl"
+    source.write_text("", encoding="utf-8")
+    assert main(["analyze", str(source), "--timeline-limit", "0"]) == 2
+    assert "timeline_limit" in capsys.readouterr().err

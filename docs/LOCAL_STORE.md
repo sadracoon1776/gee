@@ -203,3 +203,18 @@ events; when exceeded, the most recent events are retained and the report
 states how many older events were omitted. Set `timeline_limit` when calling
 `build_detailed_report` to change the cap. The original capture remains the
 source of truth for omitted events.
+
+
+
+### Human-readable CLI timeline
+
+`gee analyze` prints a chronological event timeline after its summary and
+cellular findings. Each line shows UTC capture time, technology, available
+signal measurement, and per-report pseudonymized sensor/source labels.
+Cellular finding lines beneath an event show its rule IDs, triage level, score,
+and short explanation.
+
+The terminal timeline defaults to the 50 most recent events. Use
+`--timeline-limit N` to change the cap. A non-positive limit is rejected.
+The JSON report continues to use its own configurable `timeline_limit`
+(default 1,000). Neither view prints raw cell identity or scanner metadata.
