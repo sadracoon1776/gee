@@ -14,7 +14,14 @@ with open("scanner.jsonl", encoding="utf-8") as source:
 ```
 
 `add_many` consumes an iterable within a transaction instead of first building
-a list. `iter_observations` yields records in timestamp order and supports
+a list. It is idempotent for exact normalized observations: the fingerprint
+includes timestamp, sensor/source labels, technology, signal measurement,
+coordinates, bearing, and canonical metadata. Re-importing the same capture
+therefore skips exact repeats, while a changed timestamp or measurement remains
+a distinct observation. Existing databases are upgraded in place; historical
+rows are preserved, including any duplicates already present. The returned
+count is the number of newly inserted observations, not the number read.
+`iter_observations` yields records in timestamp order and supports
 `since`, `until`, `technology`, and `limit` filters. Timestamp, technology,
 and sensor/source/time indexes support common historical queries.
 
