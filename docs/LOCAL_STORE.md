@@ -115,3 +115,19 @@ Scanner scheduling, operating-system throttling, device sleep, capture
 batching, and import order can all explain gaps or irregular intervals.
 These checks describe timeline quality and do not indicate malicious RF
 activity.
+
+
+
+## Auditable cellular findings
+
+Cellular findings include an `evidence` list. Each entry has a stable
+`rule_id`, score contribution, confidence label, observed scanner-supplied
+value(s), and an interpretation describing both the signal and a benign
+alternative explanation. The finding also includes a confidence explanation
+and states explicitly that `risk_score` is a weighted triage heuristic—not a
+probability or calibrated likelihood.
+
+Confidence is intentionally capped at **low** for these metadata-only rules.
+A larger score means more configured indicators were present; it does not
+mean the system has established malicious intent. Validate the scanner adapter,
+compare with trusted operator information, and seek independent corroboration.

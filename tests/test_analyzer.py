@@ -218,3 +218,45 @@ def test_unavailable_cell_identity_sentinels_are_not_treated_as_real_cells():
     from gee_rf.analyzer import analyze_cellular
 
     assert analyze_cellular([item]) == []
+
+
+
+def test_cellular_findings_explain_each_score_contribution_with_traceable_rules():
+    item = obs(
+        metadata={
+            "rat": "GSM",
+            "encryption": "NONE",
+            "operator_name": "",
+            "mcc": "001",
+            "mnc": "01",
+        },
+        rssi_dbm=-40,
+    )
+    finding = analyze_cellular([item])[0]
+
+    assert finding["confidence"] == "low"
+    assert "not a probability" in finding["score_semantics"]
+    assert sum(entry["points"] for entry in finding["evidence"]) == finding["risk_score"]
+    assert {entry["rule_id"] for entry in finding["evidence"]} == {
+        "CELL-LEGACY-RAT",
+        "CELL-SECURITY-METADATA",
+        "CELL-STRONG-SIGNAL",
+        "CELL-MISSING-OPERATOR",
+    }
+    assert all(entry["confidence"] == "low" for entry in finding["evidence"])
+    assert all("observed" in entry and "interpretation" in entry for entry in finding["evidence"])
+
+
+def test_network_transition_evidence_records_previous_and_current_network():
+    first = obs(metadata={"mcc": "001", "mnc": "01", "operator_name": "A"})
+    second = obs(
+        timestamp="2026-12-26T12:05:00Z",
+        metadata={"mcc": "999", "mnc": "99", "operator_name": "B"},
+    )
+    finding = analyze_cellular([first, second])[0]
+    transition = next(entry for entry in finding["evidence"] if entry["rule_id"] == "CELL-NETWORK-CHANGE")
+
+    assert transition["points"] == 15
+    assert transition["observed"]["current_network"] == ["999", "99"]
+    assert transition["observed"]["previous_networks"] == [["001", "01"]]
+    assert "roaming" in transition["interpretation"]

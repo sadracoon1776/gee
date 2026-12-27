@@ -145,7 +145,20 @@ def analyze_cellular(observations: Iterable[Observation]) -> list[dict[str, Any]
             m = obs.metadata
             score = 0
             reasons: list[str] = []
+            evidence: list[dict[str, Any]] = []
             identity = _cell_identity(obs)
+
+            def record(rule_id: str, points: int, reason: str, observed: Any, interpretation: str) -> None:
+                nonlocal score
+                score += points
+                reasons.append(reason)
+                evidence.append({
+                    "rule_id": rule_id,
+                    "points": points,
+                    "confidence": "low",
+                    "observed": observed,
+                    "interpretation": interpretation,
+                })
             network = (
                 str(m.get("mcc", "")).strip(),
                 str(m.get("mnc", "")).strip(),
@@ -154,34 +167,58 @@ def analyze_cellular(observations: Iterable[Observation]) -> list[dict[str, Any]
                 network = ("", "")
 
             if network != ("", "") and seen_networks and network not in seen_networks:
-                score += 15
-                reasons.append("network identity changed during this sensor session")
+                record(
+                    "CELL-NETWORK-CHANGE", 15,
+                    "network identity changed during this sensor session",
+                    {"previous_networks": [list(value) for value in sorted(seen_networks)], "current_network": list(network)},
+                    "A network identity transition occurred; roaming, handover, or scanner context may explain it.",
+                )
             if network != ("", ""):
                 seen_networks.add(network)
 
             if identity and seen_cells and identity not in seen_cells:
                 # Identity churn is a weak signal by itself; normal handovers occur.
-                score += 5
-                reasons.append("new cell identity observed; normal handover is possible")
+                record(
+                    "CELL-IDENTITY-CHANGE", 5,
+                    "new cell identity observed; normal handover is possible",
+                    {"previous_cell_count": len(seen_cells), "current_cell": list(identity)},
+                    "A new cell identity appeared; ordinary mobility and network reconfiguration are common explanations.",
+                )
             if identity:
                 seen_cells.add(identity)
 
             rat = str(m.get("rat", "")).upper()
             encryption = str(m.get("encryption", "")).upper()
             if rat in {"GSM", "2G", "GPRS", "EDGE"}:
-                score += 10
-                reasons.append("legacy 2G radio technology observed; downgrade context matters")
+                record(
+                    "CELL-LEGACY-RAT", 10,
+                    "legacy 2G radio technology observed; downgrade context matters",
+                    {"rat": rat},
+                    "Legacy radio technology was reported; availability varies by operator and region.",
+                )
             if encryption in {"NONE", "A5/0", "CLEAR", "UNKNOWN"}:
-                score += 15
-                reasons.append("security/encryption metadata is absent, unknown, or indicates clear radio")
+                record(
+                    "CELL-SECURITY-METADATA", 15,
+                    "security/encryption metadata is absent, unknown, or indicates clear radio",
+                    {"encryption": encryption},
+                    "Scanner metadata reports absent, unknown, or clear encryption status; validate what the adapter actually measures.",
+                )
 
             if obs.rssi_dbm is not None and obs.rssi_dbm >= -45:
-                score += 5
-                reasons.append("unusually strong received signal; proximity alone is not proof")
+                record(
+                    "CELL-STRONG-SIGNAL", 5,
+                    "unusually strong received signal; proximity alone is not proof",
+                    {"rssi_dbm": obs.rssi_dbm, "threshold_dbm": -45},
+                    "Received signal exceeded the heuristic threshold; proximity, antenna gain, and propagation affect RSSI.",
+                )
 
             if m.get("operator_name") in (None, ""):
-                score += 3
-                reasons.append("operator name missing from scanner metadata")
+                record(
+                    "CELL-MISSING-OPERATOR", 3,
+                    "operator name missing from scanner metadata",
+                    {"operator_name": m.get("operator_name")},
+                    "The adapter supplied no operator name; this may be a metadata or permission limitation.",
+                )
 
             score = min(score, 100)
             if score >= 15:
@@ -195,6 +232,17 @@ def analyze_cellular(observations: Iterable[Observation]) -> list[dict[str, Any]
                     "cell_identity": list(identity) if identity else None,
                     "rat": rat or None,
                     "reasons": reasons,
+                    "evidence": evidence,
+                    "confidence": "low",
+                    "confidence_explanation": (
+                        "Confidence remains low because these indicators are derived from "
+                        "scanner-supplied metadata and can have benign explanations. "
+                        "Corroborate independently before drawing conclusions."
+                    ),
+                    "score_semantics": (
+                        "risk_score is a weighted triage heuristic, not a probability, "
+                        "likelihood, or calibrated measure of malicious activity."
+                    ),
                     "caveat": "Heuristic only. Verify against trusted operator data; this is not proof of an IMSI catcher.",
                 })
     return findings
