@@ -126,3 +126,50 @@ def test_data_quality_rejects_negative_staleness_threshold():
     item = observation("2026-12-26T12:00:00+00:00")
     with pytest.raises(ValueError, match="stale_after_seconds"):
         build_detailed_report([item], stale_after_seconds=-1)
+
+
+
+def test_temporal_assessment_counts_duplicates_gaps_and_input_order():
+    items = [
+        observation("2026-12-26T12:00:00+00:00"),
+        observation("2026-12-26T12:00:10+00:00"),
+        observation("2026-12-26T12:00:10+00:00"),
+        observation("2026-12-26T12:02:00+00:00"),
+        observation("2026-12-26T12:00:20+00:00"),
+    ]
+    temporal = build_detailed_report(items)["summary"]["temporal_consistency"]
+    assert temporal["duplicate_capture_timestamps"] == 1
+    assert temporal["out_of_order_transitions"] == 1
+    assert temporal["sampling_gaps"] == 1
+    assert temporal["gap_threshold_seconds"] == 60
+    assert temporal["interval_count"] == 4
+
+
+def test_temporal_assessment_keeps_independent_sensor_source_streams_separate():
+    first = observation("2026-12-26T12:00:00+00:00", source="a")
+    second = observation("2026-12-26T12:00:00+00:00", source="b")
+    temporal = build_detailed_report([first, second])["summary"]["temporal_consistency"]
+    assert temporal["stream_count"] == 2
+    assert temporal["duplicate_capture_timestamps"] == 0
+    assert temporal["interval_count"] == 0
+
+
+def test_temporal_assessment_reports_irregular_cadence_with_enough_samples():
+    items = [
+        observation("2026-12-26T12:00:00+00:00"),
+        observation("2026-12-26T12:00:10+00:00"),
+        observation("2026-12-26T12:00:20+00:00"),
+        observation("2026-12-26T12:01:00+00:00"),
+        observation("2026-12-26T12:01:10+00:00"),
+    ]
+    temporal = build_detailed_report(items)["summary"]["temporal_consistency"]
+    assert temporal["irregular_intervals"] == 1
+    assert temporal["streams_with_irregular_cadence"] == 1
+    assert "not evidence" in temporal["note"]
+
+
+def test_temporal_assessment_rejects_nonpositive_gap_threshold():
+    import pytest
+    item = observation("2026-12-26T12:00:00+00:00")
+    with pytest.raises(ValueError, match="gap_threshold_seconds"):
+        build_detailed_report([item], gap_threshold_seconds=0)

@@ -99,11 +99,95 @@ def _data_quality_assessment(
     }
 
 
+
+def _temporal_consistency_assessment(
+    observations: list[Observation],
+    *,
+    gap_threshold_seconds: int,
+) -> dict[str, Any]:
+    """Summarize capture ordering and cadence per sensor/source stream."""
+    if gap_threshold_seconds <= 0:
+        raise ValueError("gap_threshold_seconds must be a positive integer")
+
+    streams: dict[tuple[str, str], list[datetime]] = defaultdict(list)
+    for item in observations:
+        if item.timestamp.tzinfo is None:
+            raise ValueError("observation timestamps must include a timezone")
+        streams[(item.sensor_id, item.source_id)].append(
+            item.timestamp.astimezone(timezone.utc)
+        )
+
+    duplicate_timestamps = 0
+    out_of_order_transitions = 0
+    gap_count = 0
+    intervals: list[float] = []
+    irregular_intervals = 0
+    irregular_streams = 0
+    streams_with_intervals = 0
+
+    for captured in streams.values():
+        seen: set[datetime] = set()
+        for timestamp in captured:
+            if timestamp in seen:
+                duplicate_timestamps += 1
+            seen.add(timestamp)
+        out_of_order_transitions += sum(
+            right < left for left, right in zip(captured, captured[1:])
+        )
+
+        ordered = sorted(captured)
+        stream_intervals = [
+            (right - left).total_seconds()
+            for left, right in zip(ordered, ordered[1:])
+        ]
+        if stream_intervals:
+            streams_with_intervals += 1
+            intervals.extend(stream_intervals)
+            gap_count += sum(
+                interval > gap_threshold_seconds for interval in stream_intervals
+            )
+        # Cadence variation is meaningful only with at least three intervals.
+        if len(stream_intervals) >= 3:
+            typical = float(median(stream_intervals))
+            tolerance = max(2.0, typical * 0.5)
+            unusual = sum(
+                abs(interval - typical) > tolerance
+                for interval in stream_intervals
+            )
+            irregular_intervals += unusual
+            irregular_streams += unusual > 0
+
+    return {
+        "stream_count": len(streams),
+        "streams_with_intervals": streams_with_intervals,
+        "duplicate_capture_timestamps": duplicate_timestamps,
+        "out_of_order_transitions": out_of_order_transitions,
+        "gap_threshold_seconds": gap_threshold_seconds,
+        "sampling_gaps": gap_count,
+        "interval_count": len(intervals),
+        "interval_seconds": {
+            "min": round(min(intervals), 3) if intervals else None,
+            "median": round(float(median(intervals)), 3) if intervals else None,
+            "max": round(max(intervals), 3) if intervals else None,
+        },
+        "irregular_intervals": irregular_intervals,
+        "streams_with_irregular_cadence": irregular_streams,
+        "note": (
+            "Counts are calculated independently for each sensor/source stream. "
+            "Out-of-order transitions reflect supplied record order; gaps and "
+            "cadence variation may result from scanner scheduling, OS throttling, "
+            "device sleep, batching, or import order and are not evidence of "
+            "malicious RF activity."
+        ),
+    }
+
+
 def build_detailed_report(
     observations: list[Observation],
     *,
     assessed_at: datetime | None = None,
     stale_after_seconds: int = 300,
+    gap_threshold_seconds: int = 60,
 ) -> dict[str, Any]:
     """Build analysis metrics with pseudonymized IDs and redacted cell identity."""
     report = build_report(observations)
@@ -127,7 +211,7 @@ def build_detailed_report(
     for item in observations:
         metadata_fields.update(str(key) for key in item.metadata)
 
-    report["report_version"] = 3
+    report["report_version"] = 4
     report["generated_at"] = datetime.now(timezone.utc).isoformat()
     quality_assessment = _data_quality_assessment(
         observations,

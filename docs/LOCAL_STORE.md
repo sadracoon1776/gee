@@ -96,3 +96,22 @@ minutes relative to report generation time. Historical imports will naturally
 be classified as stale; this is a data-age indicator, not a risk score or
 evidence of malicious activity. A future-dated record may reflect a scanner
 clock problem or timezone error and should be checked against the device clock.
+
+
+## Temporal consistency checks
+
+Detailed reports group records by sensor/source stream and report duplicate
+capture timestamps, out-of-order transitions in the supplied record order,
+sampling gaps, and interval cadence variation. The Python API accepts
+`gap_threshold_seconds` (default 60; must be positive) to define a sampling
+gap. Cadence variation is only evaluated for streams with at least three
+intervals and is measured against that stream's median interval.
+
+Independent sources are assessed separately, so simultaneous observations
+from different sources are not counted as duplicates. Records are not changed
+or reordered in storage. Out-of-order counts describe the input sequence;
+sorted intervals are used only to summarize elapsed sampling cadence.
+Scanner scheduling, operating-system throttling, device sleep, capture
+batching, and import order can all explain gaps or irregular intervals.
+These checks describe timeline quality and do not indicate malicious RF
+activity.
