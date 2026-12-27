@@ -16,7 +16,7 @@ _SENSITIVE_KEY_PARTS = (
     "advertising_id", "ssid", "device_name", "owner_name",
     "mac_address", "wifi_mac", "bt_address", "hardware_address",
     "serial_number", "network_name", "ipaddr", "user_name",
-    "cell_id", "cellidentity", "mcc", "mnc", "tac", "lac",
+    "cell_id", "cellidentity", "mcc", "mnc", "tac", "lac",\n    "current_cell", "current_network", "previous_networks",
 )
 
 
@@ -441,6 +441,7 @@ def build_detailed_report(
         finding["sensor_id"] = sensor_ids.get(finding.get("sensor_id"), "sensor-unknown")
         finding["source_id"] = source_ids.get(finding.get("source_id"), "source-unknown")
         finding["cell_identity"] = None
+        finding["evidence"] = sanitize_metadata(finding.get("evidence", []))
     for item in report.get("mobility", []):
         item["sensor_id"] = sensor_ids.get(item.get("sensor_id"), "sensor-unknown")
         item["source_id"] = source_ids.get(item.get("source_id"), "source-unknown")
