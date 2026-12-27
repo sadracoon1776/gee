@@ -111,3 +111,24 @@ def test_window_summaries_floor_negative_unix_epochs():
             ("1969-12-31T23:58:00+00:00", 1),
             ("1969-12-31T23:59:00+00:00", 2),
         ]
+
+
+def test_add_many_rolls_back_entire_batch_when_iterator_fails():
+    def broken_batch():
+        yield obs(0)
+        raise RuntimeError("capture stream failed")
+
+    with ObservationStore(":memory:") as store:
+        with pytest.raises(RuntimeError, match="capture stream failed"):
+            store.add_many(broken_batch())
+        assert store.count() == 0
+
+
+def test_add_many_rejects_naive_timestamps_without_local_timezone_guessing():
+    invalid = obs(0)
+    invalid.timestamp = datetime(2026, 12, 26, 12, 0, 0)
+
+    with ObservationStore(":memory:") as store:
+        with pytest.raises(ValueError, match="timezone"):
+            store.add_many([invalid])
+        assert store.count() == 0
