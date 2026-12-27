@@ -382,3 +382,42 @@ def test_html_report_is_self_contained_readable_and_escapes_untrusted_text():
     assert "<script>alert(" not in rendered
     assert "secret-cell" not in rendered
     assert "302" not in rendered
+
+
+def test_report_validator_accepts_generated_report_and_detects_count_mismatch():
+    from copy import deepcopy
+    from gee_rf.reporting import validate_detailed_report
+
+    report = build_detailed_report([observation("2026-12-26T12:00:00+00:00")])
+    assert validate_detailed_report(report) == []
+    broken = deepcopy(report)
+    broken["event_timeline"]["omitted_event_count"] = 4
+    broken["corroboration_assessment"]["cellular_finding_count"] = 99
+    codes = {item["code"] for item in validate_detailed_report(broken)}
+    assert "COUNT-TIMELINE-OMITTED" in codes
+    assert "COUNT-CELLULAR-FINDINGS" in codes
+
+
+def test_report_validator_detects_sensitive_fields_and_bad_pseudonyms():
+    from gee_rf.reporting import validate_detailed_report
+
+    report = build_detailed_report([observation("2026-12-26T12:00:00+00:00")])
+    report["observations"][0]["metadata"]["cell_id"] = "raw-cell-id"
+    report["event_timeline"]["events"][0]["sensor_id"] = "original-sensor-name"
+    codes = {item["code"] for item in validate_detailed_report(report)}
+    assert "PRIVACY-SENSITIVE-FIELD" in codes
+    assert "PRIVACY-PSEUDONYM" in codes
+
+
+def test_report_metadata_coverage_does_not_expose_sensitive_field_names():
+    from gee_rf.reporting import validate_detailed_report
+
+    item = observation(
+        "2026-12-26T12:00:00+00:00",
+        metadata={"mcc": "302", "mnc": "720", "cell_id": "private-cell",
+                  "tac": "77", "rat": "LTE", "channel": 12},
+    )
+    report = build_detailed_report([item])
+    fields = report["summary"]["data_quality"]["metadata_field_observation_counts"]
+    assert fields == {"channel": 1, "rat": 1}
+    assert validate_detailed_report(report) == []

@@ -236,3 +236,16 @@ include raw cell identity, precise coordinates, or original sensor/source
 identifiers. Redaction remains key-name based, so inspect free text before
 sharing. HTML export is opt-in and does not replace the original capture or
 JSON report.
+
+
+## Automated report validation
+
+Every detailed report is validated before JSON or HTML export. Validation checks
+observation/timeline totals, bounded timeline arithmetic and chronology, evidence
+and correlation list counts, corroboration totals, report-local pseudonym formats,
+and non-null values under metadata field names designated for redaction. A
+validation error stops the command before either report file is written.
+
+The privacy check detects known sensitive field names and malformed pseudonym
+fields, but cannot reliably detect identifiers embedded in arbitrary free text.
+Review free-text fields before sharing reports.

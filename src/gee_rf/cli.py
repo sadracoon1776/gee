@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .ingest import iter_android_csv, iter_jsonl
-from .reporting import build_detailed_report, render_html_report
+from .reporting import build_detailed_report, render_html_report, validate_detailed_report
 from .store import ObservationStore
 
 
@@ -104,6 +104,15 @@ def main(argv: list[str] | None = None) -> int:
         report = build_detailed_report(
             load_jsonl(args.input), timeline_limit=args.timeline_limit
         )
+        validation_issues = validate_detailed_report(report)
+        if validation_issues:
+            for issue in validation_issues:
+                print(
+                    f"report validation [{issue['code']}] {issue['path']}: {issue['message']}",
+                    file=sys.stderr,
+                )
+            return 2
+        print("Report validation passed.", file=sys.stderr)
         rendered = json.dumps(report, indent=2, default=str)
         if args.json_out:
             Path(args.json_out).write_text(rendered + "\n", encoding="utf-8")

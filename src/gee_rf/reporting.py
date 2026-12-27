@@ -506,7 +506,9 @@ def build_detailed_report(
     rssi = [item.rssi_dbm for item in observations if item.rssi_dbm is not None]
     metadata_fields: Counter[str] = Counter()
     for item in observations:
-        metadata_fields.update(str(key) for key in item.metadata)
+        metadata_fields.update(
+            str(key) for key in item.metadata if not _is_sensitive_key(str(key))
+        )
 
     report["report_version"] = 7
     report["generated_at"] = datetime.now(timezone.utc).isoformat()
@@ -611,6 +613,159 @@ def build_detailed_report(
     )
     return report
 
+
+
+def validate_detailed_report(report: dict[str, Any]) -> list[dict[str, str]]:
+    """Validate report structure, cross-section counts, chronology, and privacy invariants."""
+    issues: list[dict[str, str]] = []
+
+    def add(code: str, path: str, message: str) -> None:
+        issues.append({"code": code, "severity": "error", "path": path, "message": message})
+
+    if not isinstance(report, dict):
+        return [{"code": "REPORT-TYPE", "severity": "error", "path": "$",
+                 "message": "Report must be a JSON object."}]
+
+    summary = report.get("summary")
+    if not isinstance(summary, dict):
+        add("REPORT-SUMMARY", "summary", "Summary section is missing or invalid.")
+        summary = {}
+    observations = report.get("observations")
+    if not isinstance(observations, list):
+        add("REPORT-OBSERVATIONS", "observations", "Observations must be a list.")
+        observations = []
+    if not isinstance(summary.get("observation_count"), int) or summary["observation_count"] != len(observations):
+        add("COUNT-OBSERVATIONS", "summary.observation_count",
+            "Observation count does not match the exported observations list.")
+
+    timeline = report.get("event_timeline")
+    if not isinstance(timeline, dict):
+        add("TIMELINE-SECTION", "event_timeline", "Event timeline is missing or invalid.")
+        timeline = {}
+    events = timeline.get("events")
+    if not isinstance(events, list):
+        add("TIMELINE-EVENTS", "event_timeline.events", "Timeline events must be a list.")
+        events = []
+    total, included, omitted, limit = (
+        timeline.get("event_count"), timeline.get("included_event_count"),
+        timeline.get("omitted_event_count"), timeline.get("limit")
+    )
+    if total != len(observations):
+        add("COUNT-TIMELINE-TOTAL", "event_timeline.event_count",
+            "Timeline total does not match the observation count.")
+    if included != len(events):
+        add("COUNT-TIMELINE-INCLUDED", "event_timeline.included_event_count",
+            "Included-event count does not match the timeline list length.")
+    if not all(isinstance(value, int) and value >= 0 for value in (total, included, omitted)):
+        add("TIMELINE-COUNTS", "event_timeline", "Timeline counts must be non-negative integers.")
+    elif included + omitted != total:
+        add("COUNT-TIMELINE-OMITTED", "event_timeline",
+            "Included and omitted event counts must sum to the total.")
+    if not isinstance(limit, int) or limit < 1 or len(events) > limit:
+        add("TIMELINE-LIMIT", "event_timeline.limit",
+            "Timeline limit must be positive and cannot be smaller than included events.")
+
+    previous_timestamp: datetime | None = None
+    for index, event in enumerate(events):
+        path = f"event_timeline.events[{index}]"
+        if not isinstance(event, dict):
+            add("TIMELINE-EVENT", path, "Timeline event must be an object.")
+            continue
+        try:
+            timestamp = datetime.fromisoformat(str(event.get("timestamp", "")).replace("Z", "+00:00"))
+            if timestamp.tzinfo is None:
+                raise ValueError
+            timestamp = timestamp.astimezone(timezone.utc)
+            if previous_timestamp is not None and timestamp < previous_timestamp:
+                add("TIMELINE-ORDER", path + ".timestamp", "Timeline events are not chronological.")
+            previous_timestamp = timestamp
+        except (TypeError, ValueError):
+            add("TIMELINE-TIMESTAMP", path + ".timestamp",
+                "Timeline timestamp must be a timezone-aware ISO-8601 value.")
+
+    evidence = report.get("evidence_assessment")
+    if not isinstance(evidence, dict):
+        add("EVIDENCE-SECTION", "evidence_assessment", "Evidence assessment is missing or invalid.")
+    else:
+        evidence_findings = evidence.get("findings")
+        if not isinstance(evidence_findings, list):
+            add("EVIDENCE-FINDINGS", "evidence_assessment.findings", "Evidence findings must be a list.")
+        elif evidence.get("finding_count") != len(evidence_findings):
+            add("COUNT-EVIDENCE", "evidence_assessment.finding_count",
+                "Evidence finding count does not match the findings list.")
+
+    findings = report.get("cellular_findings")
+    if not isinstance(findings, list):
+        add("CELLULAR-FINDINGS", "cellular_findings", "Cellular findings must be a list.")
+        findings = []
+
+    correlation = summary.get("cross_observation_correlation")
+    groups = []
+    if not isinstance(correlation, dict):
+        add("CORRELATION-SECTION", "summary.cross_observation_correlation",
+            "Cross-observation correlation section is missing or invalid.")
+    else:
+        groups = correlation.get("groups")
+        if not isinstance(groups, list):
+            add("CORRELATION-GROUPS", "summary.cross_observation_correlation.groups",
+                "Correlation groups must be a list.")
+            groups = []
+        elif correlation.get("group_count") != len(groups):
+            add("COUNT-CORRELATION", "summary.cross_observation_correlation.group_count",
+                "Correlation group count does not match the groups list.")
+
+    corroboration = report.get("corroboration_assessment")
+    if not isinstance(corroboration, dict):
+        add("CORROBORATION-SECTION", "corroboration_assessment",
+            "Corroboration assessment is missing or invalid.")
+    else:
+        if corroboration.get("cellular_finding_count") != len(findings):
+            add("COUNT-CELLULAR-FINDINGS", "corroboration_assessment.cellular_finding_count",
+                "Corroboration finding count does not match cellular findings.")
+        persistent = sum(
+            isinstance(group, dict) and group.get("persistence") == "persistent"
+            for group in groups
+        )
+        if corroboration.get("cellular_identity_group_count") != len(groups):
+            add("COUNT-CORROBORATION-GROUPS", "corroboration_assessment.cellular_identity_group_count",
+                "Corroboration group count does not match correlation groups.")
+        if corroboration.get("persistent_group_count") != persistent:
+            add("COUNT-CORROBORATION-PERSISTENT", "corroboration_assessment.persistent_group_count",
+                "Persistent-group count does not match correlation groups.")
+        if corroboration.get("transient_or_insufficient_history_group_count") != len(groups) - persistent:
+            add("COUNT-CORROBORATION-TRANSIENT",
+                "corroboration_assessment.transient_or_insufficient_history_group_count",
+                "Transient-group count does not match correlation groups.")
+
+    def inspect_privacy(value: Any, path: str = "$") -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                child_path = f"{path}.{key}"
+                if child is not None and _is_sensitive_key(str(key)):
+                    add("PRIVACY-SENSITIVE-FIELD", child_path,
+                        "A value remains under a field name designated for redaction.")
+                inspect_privacy(child, child_path)
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                inspect_privacy(child, f"{path}[{index}]")
+
+    def inspect_pseudonyms(value: Any, path: str = "$") -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key in {"sensor_id", "source_id"} and child not in (None, "", "sensor-unknown", "source-unknown"):
+                    prefix = "sensor-" if key == "sensor_id" else "source-"
+                    suffix = child[len(prefix):] if isinstance(child, str) and child.startswith(prefix) else ""
+                    if not suffix or not suffix.isalpha():
+                        add("PRIVACY-PSEUDONYM", f"{path}.{key}",
+                            "Exported sensor/source label is not a report-local alphabetic pseudonym.")
+                inspect_pseudonyms(child, f"{path}.{key}")
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                inspect_pseudonyms(child, f"{path}[{index}]")
+
+    inspect_privacy(report)
+    inspect_pseudonyms(report)
+    return issues
 
 
 def render_html_report(report: dict[str, Any]) -> str:

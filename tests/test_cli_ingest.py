@@ -129,3 +129,26 @@ def test_analyze_cli_writes_self_contained_html_report(tmp_path, capsys):
     assert "secret-cell" not in rendered
     assert "private-sensor" not in rendered
     assert "HTML report written" in capsys.readouterr().out
+
+
+def test_analyze_cli_blocks_export_when_report_validation_fails(tmp_path, capsys, monkeypatch):
+    import gee_rf.cli as cli
+
+    source = tmp_path / "capture.jsonl"
+    output = tmp_path / "report.json"
+    source.write_text(
+        '{"timestamp":"2026-12-26T12:00:00Z","sensor_id":"s1",'
+        '"source_id":"p1","technology":"wifi"}\n',
+        encoding="utf-8",
+    )
+    original = cli.build_detailed_report
+
+    def corrupted(*args, **kwargs):
+        report = original(*args, **kwargs)
+        report["event_timeline"]["included_event_count"] = 999
+        return report
+
+    monkeypatch.setattr(cli, "build_detailed_report", corrupted)
+    assert cli.main(["analyze", str(source), "--json-out", str(output)]) == 2
+    assert not output.exists()
+    assert "COUNT-TIMELINE-INCLUDED" in capsys.readouterr().err
