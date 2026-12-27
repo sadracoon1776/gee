@@ -281,13 +281,13 @@ def test_corroboration_assessment_combines_dimensions_without_claiming_causation
         observation("2026-12-26T11:00:00+00:00", source="unknown", rssi=None,
                     technology="cellular",
                     metadata={"mcc": "302", "mnc": "720", "tac": "77",
-                              "cell_id": "cell-a", "rat": "GSM"}),
+                              "cell_id": "cell-a", "rat": "GSM", "encryption": "NONE"}),
         observation("2026-12-26T12:00:00+00:00", technology="cellular",
                     metadata={"mcc": "302", "mnc": "720", "tac": "77",
-                              "cell_id": "cell-a", "rat": "GSM"}),
+                              "cell_id": "cell-a", "rat": "GSM", "encryption": "NONE"}),
         observation("2026-12-26T12:01:10+00:00", technology="cellular",
                     metadata={"mcc": "302", "mnc": "720", "tac": "77",
-                              "cell_id": "cell-a", "rat": "GSM"}),
+                              "cell_id": "cell-a", "rat": "GSM", "encryption": "NONE"}),
     ]
     items[2].sensor_id = "sensor-b"
     report = build_detailed_report(
