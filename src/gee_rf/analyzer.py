@@ -104,9 +104,14 @@ def classify(obs: Observation) -> str:
 def _cell_identity(obs: Observation) -> tuple[str, str, str, str] | None:
     m = obs.metadata
     fields = (m.get("mcc"), m.get("mnc"), m.get("tac", m.get("lac")), m.get("cell_id"))
-    if any(value is None for value in fields):
+    normalized = tuple(
+        str(value).strip() if value is not None else ""
+        for value in fields
+    )
+    unavailable = {"", "unavailable", "unknown", "none", "null", "n/a"}
+    if any(value.lower() in unavailable for value in normalized):
         return None
-    return tuple(str(value) for value in fields)  # type: ignore[return-value]
+    return normalized  # type: ignore[return-value]
 
 
 def analyze_cellular(observations: Iterable[Observation]) -> list[dict[str, Any]]:
@@ -141,7 +146,12 @@ def analyze_cellular(observations: Iterable[Observation]) -> list[dict[str, Any]
             score = 0
             reasons: list[str] = []
             identity = _cell_identity(obs)
-            network = (str(m.get("mcc", "")), str(m.get("mnc", "")))
+            network = (
+                str(m.get("mcc", "")).strip(),
+                str(m.get("mnc", "")).strip(),
+            )
+            if any(value.lower() in {"", "unavailable", "unknown", "none", "null", "n/a"} for value in network):
+                network = ("", "")
 
             if network != ("", "") and seen_networks and network not in seen_networks:
                 score += 15
