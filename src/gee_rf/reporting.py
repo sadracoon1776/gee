@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from statistics import median
 from typing import Any
 
-from .analyzer import Observation, build_report
+from .analyzer import Observation, _cell_identity, build_report
 
 _SENSITIVE_KEY_PARTS = (
     "imsi", "tmsi", "imei", "meid", "subscriber", "phone", "msisdn",
@@ -259,6 +259,93 @@ def _evidence_assessment(
         ),
     }
 
+
+def _cross_observation_correlation(
+    observations: list[Observation],
+    *,
+    persistent_after_seconds: int,
+    persistent_min_observations: int,
+) -> dict[str, Any]:
+    """Correlate complete cellular identities in memory; export aggregates only."""
+    if persistent_after_seconds < 0:
+        raise ValueError("persistent_after_seconds must be non-negative")
+    if persistent_min_observations < 2:
+        raise ValueError("persistent_min_observations must be at least 2")
+
+    groups: dict[tuple[str, str, str, str], list[Observation]] = defaultdict(list)
+    skipped = 0
+    for item in observations:
+        if item.technology != "cellular":
+            continue
+        identity = _cell_identity(item)
+        if identity is None:
+            skipped += 1
+            continue
+        groups[identity].append(item)
+
+    ordered_groups = sorted(
+        groups.items(),
+        key=lambda pair: (
+            min(item.timestamp for item in pair[1]),
+            pair[0],
+        ),
+    )
+    rendered = []
+    for index, (_, items) in enumerate(ordered_groups, start=1):
+        ordered = sorted(items, key=lambda item: item.timestamp)
+        first = ordered[0].timestamp.astimezone(timezone.utc)
+        last = ordered[-1].timestamp.astimezone(timezone.utc)
+        span = max(0.0, (last - first).total_seconds())
+        sensors = {
+            item.sensor_id for item in items
+            if item.sensor_id and item.sensor_id.strip().lower() != "unknown"
+        }
+        signal_values = [
+            float(item.rssi_dbm) for item in items if item.rssi_dbm is not None
+        ]
+        persistent = (
+            len(items) >= persistent_min_observations
+            and span >= persistent_after_seconds
+        )
+        rendered.append({
+            "group_id": f"cell-group-{index:03d}",
+            "observation_count": len(items),
+            "first_seen": first.isoformat(),
+            "last_seen": last.isoformat(),
+            "observed_span_seconds": round(span, 3),
+            "distinct_sensor_label_count": len(sensors),
+            "persistence": "persistent" if persistent else "transient_or_insufficient_history",
+            "signal_strength": _signal_stats(signal_values),
+            "interpretation": (
+                "Repeated matching scanner-reported cell identity across the observed "
+                "time span. Distinct sensor labels are corroboration context, not proof "
+                "of independent devices or emitter authenticity."
+                if persistent else
+                "Insufficient observation count or elapsed span to call this persistent; "
+                "a short capture may simply contain limited history."
+            ),
+        })
+
+    return {
+        "group_count": len(rendered),
+        "groups": rendered,
+        "cellular_observations_without_complete_identity": skipped,
+        "persistence_thresholds": {
+            "minimum_observations": persistent_min_observations,
+            "minimum_span_seconds": persistent_after_seconds,
+        },
+        "note": (
+            "Correlation uses complete cellular identity fields only in memory. "
+            "Raw identities and stable identity hashes are not included in this report. "
+            "Group labels are report-local and cannot be joined across exports. "
+            "Sensor diversity counts distinct supplied labels, not verified independent "
+            "receivers; shared feeds, duplicated imports, handovers, scanner errors, and "
+            "ordinary network operation can explain repeated observations. Correlation "
+            "does not establish malicious activity or cell authenticity."
+        ),
+    }
+
+
 def build_detailed_report(
     observations: list[Observation],
     *,
@@ -288,7 +375,7 @@ def build_detailed_report(
     for item in observations:
         metadata_fields.update(str(key) for key in item.metadata)
 
-    report["report_version"] = 5
+    report["report_version"] = 6
     report["generated_at"] = datetime.now(timezone.utc).isoformat()
     quality_assessment = _data_quality_assessment(
         observations,

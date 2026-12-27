@@ -22,7 +22,7 @@ def test_report_adds_time_series_and_quality_metrics():
     ]
     report = build_detailed_report(items)
 
-    assert report["report_version"] == 5
+    assert report["report_version"] == 6
     assert report["summary"]["observation_count"] == 2
     assert report["summary"]["duration_seconds"] == 2.0
     assert report["summary"]["average_observations_per_second"] == 1.0
@@ -207,3 +207,69 @@ def test_evidence_assessment_omits_zero_count_findings():
     )["evidence_assessment"]
     assert evidence["finding_count"] == 0
     assert evidence["findings"] == []
+
+
+
+def test_cross_observation_correlation_identifies_persistence_and_sensor_diversity():
+    items = [
+        observation("2026-12-26T12:00:00+00:00", technology="cellular",
+                    metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                              "cell_id": "private-cell-a", "rat": "LTE"}),
+        observation("2026-12-26T12:00:30+00:00", technology="cellular",
+                    metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                              "cell_id": "private-cell-a", "rat": "LTE"}),
+        observation("2026-12-26T12:01:10+00:00", technology="cellular",
+                    metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                              "cell_id": "private-cell-a", "rat": "LTE"}),
+    ]
+    items[1].sensor_id = "sensor-second"
+    correlation = build_detailed_report(items)["summary"]["cross_observation_correlation"]
+    assert correlation["group_count"] == 1
+    group = correlation["groups"][0]
+    assert group["persistence"] == "persistent"
+    assert group["observation_count"] == 3
+    assert group["distinct_sensor_label_count"] == 2
+    assert group["observed_span_seconds"] == 70.0
+
+
+def test_cross_observation_correlation_skips_incomplete_identity_and_redacts_keys():
+    items = [
+        observation("2026-12-26T12:00:00+00:00", technology="cellular",
+                    metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                              "cell_id": "secret-cell-123"}),
+        observation("2026-12-26T12:00:10+00:00", technology="cellular",
+                    metadata={"mcc": "302", "mnc": "720", "cell_id": "unknown"}),
+    ]
+    report = build_detailed_report(items)
+    correlation = report["summary"]["cross_observation_correlation"]
+    serialized = str(report)
+    assert correlation["group_count"] == 1
+    assert correlation["cellular_observations_without_complete_identity"] == 1
+    assert "secret-cell-123" not in serialized
+    assert "302" not in serialized
+    assert "cell-group-001" in serialized
+
+
+def test_cross_observation_correlation_is_deterministically_ordered():
+    first = observation("2026-12-26T12:00:10+00:00", technology="cellular",
+                        metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                                  "cell_id": "cell-b"})
+    second = observation("2026-12-26T12:00:00+00:00", technology="cellular",
+                         metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                                   "cell_id": "cell-a"})
+    correlation = build_detailed_report([first, second])["summary"]["cross_observation_correlation"]
+    assert [item["group_id"] for item in correlation["groups"]] == [
+        "cell-group-001", "cell-group-002"
+    ]
+    assert correlation["groups"][0]["first_seen"] == "2026-12-26T12:00:00+00:00"
+
+
+def test_cross_observation_correlation_validates_thresholds():
+    import pytest
+    item = observation("2026-12-26T12:00:00+00:00", technology="cellular",
+                       metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                                 "cell_id": "cell-a"})
+    with pytest.raises(ValueError, match="persistent_after_seconds"):
+        build_detailed_report([item], correlation_persistent_after_seconds=-1)
+    with pytest.raises(ValueError, match="correlation_min_observations"):
+        build_detailed_report([item], correlation_min_observations=1)

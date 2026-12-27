@@ -144,3 +144,28 @@ while `moderate` marks the cadence-variation heuristic. These labels are
 **not** confidence that a cell is fake or that an incident occurred. The
 section's scope note states this limitation explicitly. The evidence summary
 does not modify observations or expose raw sensor/source identifiers.
+
+
+
+## Cross-observation cellular correlation
+
+Detailed reports group cellular observations only when the scanner supplies a
+complete network/location/cell identity tuple. Correlation is performed in
+memory; raw identity values and stable hashes are never written to the report.
+The report exposes only ephemeral labels such as `cell-group-001`, observation
+counts, first/last seen timestamps, elapsed span, signal statistics, and the
+count of distinct sensor labels. Groups are ordered deterministically within a
+report, but labels cannot be joined across exports.
+
+A group is called `persistent` only when it meets both configurable defaults:
+at least three observations and at least 60 seconds between first and last
+observation. Otherwise it is `transient_or_insufficient_history`. The API
+accepts `correlation_min_observations` (minimum two) and
+`correlation_persistent_after_seconds` (zero or greater). Cellular records
+with incomplete identity are counted as skipped rather than merged using weak
+attributes.
+
+Distinct sensor labels are not verified independent receivers. Shared feeds,
+duplicated captures, handovers, scanner errors, and ordinary network operation
+can all produce repeated observations. Persistence and cross-sensor presence
+are investigative context only, not evidence that a cell is fake or malicious.
