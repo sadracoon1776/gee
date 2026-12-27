@@ -93,3 +93,36 @@ def test_shareable_report_omits_precise_sensor_coordinates():
     rendered = build_detailed_report([item])["observations"][0]
     assert rendered["latitude"] is None
     assert rendered["longitude"] is None
+
+
+def test_data_quality_reports_stale_future_and_missing_fields_without_risk_claims():
+    old = observation("2026-12-26T11:00:00+00:00", source="unknown", rssi=None)
+    future = observation("2026-12-26T12:00:10+00:00")
+    partial = observation("2026-12-26T12:00:00+00:00")
+    partial.latitude = 44.0
+    report = build_detailed_report(
+        [old, future, partial],
+        assessed_at=datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc),
+        stale_after_seconds=300,
+    )
+    quality = report["summary"]["data_quality"]
+    assert quality["stale_observations"] == 1
+    assert quality["future_dated_observations"] == 1
+    assert quality["observations_with_missing_rssi"] == 1
+    assert quality["observations_with_missing_source_id"] == 1
+    assert quality["observations_with_partial_location"] == 1
+    assert "not establish malicious activity" in quality["quality_note"]
+
+
+def test_data_quality_rejects_naive_assessment_time():
+    import pytest
+    item = observation("2026-12-26T12:00:00+00:00")
+    with pytest.raises(ValueError, match="assessed_at"):
+        build_detailed_report([item], assessed_at=datetime(2026, 12, 26, 12, 0, 0))
+
+
+def test_data_quality_rejects_negative_staleness_threshold():
+    import pytest
+    item = observation("2026-12-26T12:00:00+00:00")
+    with pytest.raises(ValueError, match="stale_after_seconds"):
+        build_detailed_report([item], stale_after_seconds=-1)

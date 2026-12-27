@@ -181,56 +181,6 @@ class ObservationStore:
                 metadata=json.loads(row["metadata_json"]),
             )
 
-    def integrity_check(self) -> tuple[str, ...]:
-        """Run SQLite's read-only structural integrity check."""
-        rows = self._connection.execute("PRAGMA integrity_check").fetchall()
-        return tuple(str(row[0]) for row in rows)
-
-    def backup(self, destination: str | Path) -> Path:
-        """Create a consistent SQLite backup using the online backup API."""
-        target = Path(destination).expanduser()
-        if self.path != ":memory:" and target.resolve() == Path(self.path).resolve():
-            raise ValueError("backup destination must differ from the open database")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            raise FileExistsError(f"backup destination already exists: {target}")
-        backup_connection = sqlite3.connect(str(target))
-        try:
-            self._connection.backup(backup_connection)
-            result = tuple(str(row[0]) for row in backup_connection.execute(
-                "PRAGMA integrity_check"
-            ).fetchall())
-            if result != ("ok",):
-                raise sqlite3.DatabaseError(
-                    "backup integrity check failed: " + "; ".join(result)
-                )
-        except Exception:
-            backup_connection.close()
-            target.unlink(missing_ok=True)
-            raise
-        backup_connection.close()
-        return target
-
-    def retention_preview(self, before: datetime) -> int:
-        """Count records older than a timezone-aware cutoff without deleting."""
-        cutoff = _utc_iso(before)
-        row = self._connection.execute(
-            "SELECT COUNT(*) AS total FROM observations WHERE timestamp < ?",
-            (cutoff,),
-        ).fetchone()
-        return int(row["total"])
-
-    def prune_before(self, before: datetime, *, confirm: bool = False) -> int:
-        """Delete records older than cutoff only after explicit confirmation."""
-        if not confirm:
-            raise ValueError("retention deletion requires confirm=True")
-        cutoff = _utc_iso(before)
-        with self._connection:
-            cursor = self._connection.execute(
-                "DELETE FROM observations WHERE timestamp < ?", (cutoff,)
-            )
-        return int(cursor.rowcount)
-
     def count(self) -> int:
         row = self._connection.execute(
             "SELECT COUNT(*) AS total FROM observations"

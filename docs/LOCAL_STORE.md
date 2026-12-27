@@ -84,3 +84,15 @@ gee prune-db --db observations.sqlite3 --before 2026-01-01T00:00:00Z --confirm
 The cutoff is exclusive and must include a timezone. Pruning is transactional
 and never runs implicitly during ingestion, analysis, or startup. Make and
 verify a backup before an intentional retention deletion.
+
+
+## Data-quality and freshness fields
+
+Detailed reports include missing RSSI, unknown sensor/source labels, partial
+coordinates, future-dated records, and records older than the freshness
+threshold. The Python API accepts `assessed_at` and `stale_after_seconds`
+so repeatable analyses can use a fixed clock. The default threshold is five
+minutes relative to report generation time. Historical imports will naturally
+be classified as stale; this is a data-age indicator, not a risk score or
+evidence of malicious activity. A future-dated record may reflect a scanner
+clock problem or timezone error and should be checked against the device clock.

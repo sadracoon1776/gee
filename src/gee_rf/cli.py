@@ -49,62 +49,9 @@ def main(argv: list[str] | None = None) -> int:
         "--technology", choices=("cellular", "wifi", "bluetooth", "unknown")
     )
 
-    check_db = sub.add_parser("db-check", help="check local SQLite database integrity")
-    check_db.add_argument("--db", required=True, help="local SQLite database path")
-
-    backup_db = sub.add_parser("db-backup", help="create a consistent SQLite backup")
-    backup_db.add_argument("--db", required=True, help="source SQLite database path")
-    backup_db.add_argument("destination", help="new backup path (must not already exist)")
-
-    prune_db = sub.add_parser(
-        "prune-db", help="preview or explicitly delete observations older than a cutoff"
-    )
-    prune_db.add_argument("--db", required=True, help="local SQLite database path")
-    prune_db.add_argument("--before", required=True, help="exclusive ISO-8601 cutoff with timezone")
-    prune_db.add_argument(
-        "--confirm", action="store_true",
-        help="actually delete the previewed records; without this flag, no data is changed",
-    )
-
     args = parser.parse_args(argv)
 
     try:
-        if args.command in {"db-check", "db-backup", "prune-db"}:
-            with ObservationStore(args.db) as store:
-                if args.command == "db-check":
-                    results = store.integrity_check()
-                    print(json.dumps({
-                        "database": args.db, "integrity": results,
-                        "ok": results == ("ok",),
-                    }, indent=2))
-                    return 0 if results == ("ok",) else 1
-                if args.command == "db-backup":
-                    destination = store.backup(args.destination)
-                    print(json.dumps({
-                        "backup": str(destination), "integrity": "ok",
-                    }, indent=2))
-                    return 0
-
-                cutoff = datetime.fromisoformat(args.before.replace("Z", "+00:00"))
-                count = store.retention_preview(cutoff)
-                if args.confirm:
-                    deleted = store.prune_before(cutoff, confirm=True)
-                    print(json.dumps({
-                        "mode": "retention_delete_confirmed",
-                        "cutoff_exclusive": cutoff.isoformat(),
-                        "deleted_observations": deleted,
-                        "remaining_observations": store.count(),
-                    }, indent=2))
-                else:
-                    print(json.dumps({
-                        "mode": "retention_preview_only",
-                        "cutoff_exclusive": cutoff.isoformat(),
-                        "eligible_observations": count,
-                        "deleted_observations": 0,
-                        "instruction": "rerun with --confirm to delete these observations",
-                    }, indent=2))
-                return 0
-
         if args.command == "summarize-db":
             def parse_filter(value: str | None):
                 if value is None:

@@ -49,7 +49,62 @@ def _signal_stats(values: list[float]) -> dict[str, float | None]:
     }
 
 
-def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
+def _data_quality_assessment(
+    observations: list[Observation],
+    *,
+    assessed_at: datetime,
+    stale_after_seconds: int,
+) -> dict[str, Any]:
+    """Describe record completeness and freshness without inferring intent."""
+    if stale_after_seconds < 0:
+        raise ValueError("stale_after_seconds must be non-negative")
+    if assessed_at.tzinfo is None:
+        raise ValueError("assessed_at must include a timezone")
+    reference = assessed_at.astimezone(timezone.utc)
+    stale = future = missing_rssi = missing_source = missing_sensor = partial_location = 0
+    for item in observations:
+        if item.timestamp.tzinfo is None:
+            raise ValueError("observation timestamps must include a timezone")
+        age = (reference - item.timestamp.astimezone(timezone.utc)).total_seconds()
+        if age < 0:
+            future += 1
+        elif age > stale_after_seconds:
+            stale += 1
+        if item.rssi_dbm is None:
+            missing_rssi += 1
+        if not item.source_id or item.source_id.strip().lower() == "unknown":
+            missing_source += 1
+        if not item.sensor_id or item.sensor_id.strip().lower() == "unknown":
+            missing_sensor += 1
+        if (item.latitude is None) != (item.longitude is None):
+            partial_location += 1
+    return {
+        "assessed_at": reference.isoformat(),
+        "stale_after_seconds": stale_after_seconds,
+        "stale_observations": stale,
+        "future_dated_observations": future,
+        "observations_with_missing_rssi": missing_rssi,
+        "observations_with_missing_source_id": missing_source,
+        "observations_with_missing_sensor_id": missing_sensor,
+        "observations_with_partial_location": partial_location,
+        "freshness_note": (
+            "Freshness is measured against report generation time. Historical imports "
+            "will naturally be stale; staleness describes age, not suspicious activity."
+        ),
+        "quality_note": (
+            "Missing fields and timestamp anomalies describe data completeness only; "
+            "they do not establish malicious activity."
+        ),
+        "observation_count": len(observations),
+    }
+
+
+def build_detailed_report(
+    observations: list[Observation],
+    *,
+    assessed_at: datetime | None = None,
+    stale_after_seconds: int = 300,
+) -> dict[str, Any]:
     """Build analysis metrics with pseudonymized IDs and redacted cell identity."""
     report = build_report(observations)
     ordered = sorted(observations, key=lambda item: item.timestamp)
@@ -74,6 +129,11 @@ def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
 
     report["report_version"] = 3
     report["generated_at"] = datetime.now(timezone.utc).isoformat()
+    quality_assessment = _data_quality_assessment(
+        observations,
+        assessed_at=assessed_at or datetime.now(timezone.utc),
+        stale_after_seconds=stale_after_seconds,
+    )
     report["summary"].update({
         "time_range_start": timestamps[0].isoformat() if timestamps else None,
         "time_range_end": timestamps[-1].isoformat() if timestamps else None,
@@ -100,6 +160,7 @@ def build_detailed_report(observations: list[Observation]) -> dict[str, Any]:
                 not item.source_id or item.source_id == "unknown" for item in observations
             ),
             "metadata_field_observation_counts": dict(sorted(metadata_fields.items())),
+            **quality_assessment,
         },
     })
 
