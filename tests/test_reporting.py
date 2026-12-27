@@ -316,3 +316,46 @@ def test_corroboration_assessment_handles_clean_empty_report():
     assert assessment["data_quality_condition_count"] == 0
     assert assessment["timeline_condition_count"] == 0
     assert assessment["persistent_group_count"] == 0
+
+
+
+def test_event_timeline_is_chronological_and_links_cellular_rule_summaries():
+    items = [
+        observation("2026-12-26T12:01:10+00:00", technology="cellular",
+                    metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                              "cell_id": "secret-cell", "rat": "GSM",
+                              "encryption": "NONE"}),
+        observation("2026-12-26T12:00:00+00:00", technology="wifi"),
+    ]
+    report = build_detailed_report(items)
+    timeline = report["event_timeline"]
+    assert timeline["event_count"] == 2
+    assert timeline["events"][0]["timestamp"] == "2026-12-26T12:00:00+00:00"
+    cellular_event = timeline["events"][1]
+    assert cellular_event["event_type"] == "cellular_finding"
+    assert cellular_event["cellular_findings"][0]["rule_ids"]
+    assert cellular_event["sensor_id"].startswith("sensor-")
+    assert "secret-cell" not in str(timeline)
+    assert "302" not in str(timeline)
+    assert "cell_id" not in str(timeline)
+
+
+def test_event_timeline_keeps_most_recent_events_when_bounded():
+    items = [
+        observation("2026-12-26T12:00:00+00:00"),
+        observation("2026-12-26T12:00:01+00:00"),
+        observation("2026-12-26T12:00:02+00:00"),
+    ]
+    timeline = build_detailed_report(items, timeline_limit=2)["event_timeline"]
+    assert timeline["event_count"] == 3
+    assert timeline["included_event_count"] == 2
+    assert timeline["omitted_event_count"] == 1
+    assert timeline["events"][0]["timestamp"] == "2026-12-26T12:00:01+00:00"
+    assert timeline["events"][0]["event_id"] == "event-0001"
+
+
+def test_event_timeline_rejects_zero_limit():
+    import pytest
+    item = observation("2026-12-26T12:00:00+00:00")
+    with pytest.raises(ValueError, match="timeline_limit"):
+        build_detailed_report([item], timeline_limit=0)

@@ -186,3 +186,20 @@ a combined risk score. Persistence is repeated scanner-reported identity, not
 proof of authenticity; distinct sensor labels are not verified independent
 receivers. Cellular rule confidence remains low, and data-quality/timeline
 conditions describe the capture rather than malicious intent.
+
+
+
+## Privacy-safe event timeline
+
+Detailed JSON reports include `event_timeline`, a chronological list of
+normalized observations. Each event contains its capture timestamp, technology,
+per-report sensor/source pseudonyms, and optional signal measurement. If a
+cellular rule finding matches that observation's sensor and timestamp, the event
+includes a compact summary with rule IDs, level, triage score, and explanation.
+
+The timeline does not include raw scanner metadata, cell identity, precise
+coordinates, or original sensor/source identifiers. The default limit is 1,000
+events; when exceeded, the most recent events are retained and the report
+states how many older events were omitted. Set `timeline_limit` when calling
+`build_detailed_report` to change the cap. The original capture remains the
+source of truth for omitted events.

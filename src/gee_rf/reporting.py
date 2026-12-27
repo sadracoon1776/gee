@@ -347,6 +347,79 @@ def _cross_observation_correlation(
     }
 
 
+def _event_timeline(
+    observations: list[Observation],
+    cellular_findings: list[dict[str, Any]],
+    *,
+    sensor_ids: dict[str, str],
+    source_ids: dict[str, str],
+    limit: int,
+) -> dict[str, Any]:
+    """Render a bounded chronological event list without raw metadata or IDs."""
+    if limit < 1:
+        raise ValueError("timeline_limit must be at least 1")
+
+    findings_by_observation: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for finding in cellular_findings:
+        key = (str(finding.get("sensor_id", "")), str(finding.get("timestamp", "")))
+        findings_by_observation[key].append(finding)
+
+    ordered = sorted(
+        observations,
+        key=lambda item: (
+            item.timestamp.astimezone(timezone.utc),
+            item.technology,
+            sensor_ids.get(item.sensor_id, "sensor-unknown"),
+            source_ids.get(item.source_id, "source-unknown"),
+        ),
+    )
+    events = []
+    for item in ordered:
+        timestamp = item.timestamp.astimezone(timezone.utc).isoformat()
+        matched = findings_by_observation.get((item.sensor_id, item.timestamp.isoformat()), [])
+        summaries = []
+        for finding in matched:
+            summaries.append({
+                "level": finding.get("level", "unknown"),
+                "triage_score": finding.get("risk_score"),
+                "rule_ids": sorted({
+                    str(evidence.get("rule_id"))
+                    for evidence in finding.get("evidence", [])
+                    if evidence.get("rule_id")
+                }),
+                "summary": "; ".join(finding.get("reasons", [])),
+                "confidence": finding.get("confidence", "low"),
+            })
+        events.append({
+            "timestamp": timestamp,
+            "event_type": "cellular_finding" if summaries else "observation",
+            "technology": item.technology,
+            "sensor_id": sensor_ids.get(item.sensor_id, "sensor-unknown"),
+            "source_id": source_ids.get(item.source_id, "source-unknown"),
+            "signal_dbm": item.rssi_dbm,
+            "cellular_findings": summaries,
+        })
+
+    omitted = max(0, len(events) - limit)
+    selected = events[-limit:]
+    for index, event in enumerate(selected, start=1):
+        event["event_id"] = f"event-{index:04d}"
+    return {
+        "event_count": len(events),
+        "included_event_count": len(selected),
+        "omitted_event_count": omitted,
+        "limit": limit,
+        "events": selected,
+        "note": (
+            "Events are ordered by capture timestamp and contain only normalized "
+            "technology, pseudonymized labels, signal measurements, and compact "
+            "cellular finding summaries. Raw cell identity and scanner metadata are "
+            "not included. When the limit is exceeded, the most recent events are "
+            "retained; omitted older events remain available in the original capture."
+        ),
+    }
+
+
 def _corroboration_assessment(
     cellular_findings: list[dict[str, Any]],
     evidence: dict[str, Any],
@@ -403,6 +476,7 @@ def build_detailed_report(
     gap_threshold_seconds: int = 60,
     correlation_persistent_after_seconds: int = 60,
     correlation_min_observations: int = 3,
+    timeline_limit: int = 1000,
 ) -> dict[str, Any]:
     """Build analysis metrics with pseudonymized IDs and redacted cell identity."""
     report = build_report(observations)
@@ -449,6 +523,13 @@ def build_detailed_report(
         report.get("cellular_findings", []),
         report["evidence_assessment"],
         report["summary"]["cross_observation_correlation"],
+    )
+    report["event_timeline"] = _event_timeline(
+        observations,
+        report.get("cellular_findings", []),
+        sensor_ids=sensor_ids,
+        source_ids=source_ids,
+        limit=timeline_limit,
     )
 
     report["summary"].update({
