@@ -46,8 +46,13 @@ internal object ScanHistoryCsv {
         // preserving its data rows; unrecoverable concatenated rows remain local
         // for manual review rather than being silently rewritten.
         val existingRows = if (hasHeader || hasLegacyHeader) storedLines.drop(1) else storedLines
+        // Upgrade valid 10-column legacy rows to the current 15-column schema.
+        // Merely replacing the header would make every old row structurally invalid.
+        val normalizedExistingRows = existingRows.map { row ->
+            if (csvFieldCount(row) == 10) "$row,,,,," else row
+        }
         val newRows = incoming.drop(1).filter { it != header }
-        val retainedRows = (existingRows + newRows).takeLast(maxRows)
+        val retainedRows = (normalizedExistingRows + newRows).takeLast(maxRows)
         return (listOf(header) + retainedRows).joinToString(separator = "\n", postfix = "\n")
     }
 }
