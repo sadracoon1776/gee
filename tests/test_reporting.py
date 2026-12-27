@@ -421,3 +421,40 @@ def test_report_metadata_coverage_does_not_expose_sensitive_field_names():
     fields = report["summary"]["data_quality"]["metadata_field_observation_counts"]
     assert fields == {"channel": 1, "rat": 1}
     assert validate_detailed_report(report) == []
+
+
+def test_report_redacts_identifiers_embedded_in_free_text_metadata():
+    from gee_rf.reporting import validate_detailed_report
+
+    item = observation(
+        "2026-12-26T12:00:00+00:00",
+        metadata={
+            "adapter_note": (
+                "subscriber IMSI=302720123456789; contact user@example.com; "
+                "near 192.0.2.44; MAC=00:11:22:33:44:55; phone +1 (416) 555-0199"
+            ),
+            "nested": ["SSID: HomePrivate", "routine scan completed"],
+        },
+    )
+    report = build_detailed_report([item])
+    text = str(report)
+    for secret in (
+        "302720123456789", "user@example.com", "192.0.2.44",
+        "00:11:22:33:44:55", "+1 (416) 555-0199",
+    ):
+        assert secret not in text
+    assert "routine scan completed" in text
+    assert validate_detailed_report(report) == []
+
+
+def test_report_sanitizes_hostile_metadata_strings_without_mutating_capture():
+    item = observation(
+        "2026-12-26T12:00:00+00:00",
+        metadata={"note": "cell_id=private-77; <script>alert(1)</script>"},
+    )
+    report = build_detailed_report([item])
+    assert item.metadata["note"] == "cell_id=private-77; <script>alert(1)</script>"
+    assert "private-77" not in str(report)
+    html = render_html_report(report)
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html

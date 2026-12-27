@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import re
 import secrets
 import string
 from collections import Counter, defaultdict
@@ -34,6 +35,28 @@ def _is_sensitive_key(key: str) -> bool:
     return any(part in normalized for part in _SENSITIVE_KEY_PARTS)
 
 
+_FREE_TEXT_PATTERNS = (
+    # Explicitly labelled identifiers embedded in otherwise ordinary strings.
+    re.compile(
+        r"(?i)\\b(?:imsi|imei|tmsi|meid|iccid|msisdn|subscriber(?:_id)?|"
+        r"phone(?:_number)?|cell(?:_id|identity)?|eci|nci|tac|lac|mcc|mnc|"
+        r"ssid|bssid|mac(?:_address)?|ip(?:v[46])?)\\s*[:=]\\s*['\\"]?[\\w:.+/-]+"
+    ),
+    re.compile(r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"),
+    re.compile(r"(?i)\\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\\b"),
+    re.compile(r"(?<![\\w.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\w.])"),
+    re.compile(r"(?<!\\w)(?:\\+?\\d[\\d(). -]{7,}\\d)(?!\\w)"),
+)
+
+
+def _sanitize_free_text(value: str) -> str:
+    """Redact recognizable identifier tokens embedded in metadata text."""
+    cleaned = value
+    for pattern in _FREE_TEXT_PATTERNS:
+        cleaned = pattern.sub("[REDACTED]", cleaned)
+    return cleaned
+
+
 def sanitize_metadata(value: Any) -> Any:
     """Recursively remove endpoint, subscriber, and precise cell identifiers."""
     if isinstance(value, dict):
@@ -44,6 +67,8 @@ def sanitize_metadata(value: Any) -> Any:
         }
     if isinstance(value, list):
         return [sanitize_metadata(item) for item in value]
+    if isinstance(value, str):
+        return _sanitize_free_text(value)
     return value
 
 
