@@ -22,7 +22,7 @@ def test_report_adds_time_series_and_quality_metrics():
     ]
     report = build_detailed_report(items)
 
-    assert report["report_version"] == 6
+    assert report["report_version"] == 7
     assert report["summary"]["observation_count"] == 2
     assert report["summary"]["duration_seconds"] == 2.0
     assert report["summary"]["average_observations_per_second"] == 1.0
@@ -273,3 +273,46 @@ def test_cross_observation_correlation_validates_thresholds():
         build_detailed_report([item], correlation_persistent_after_seconds=-1)
     with pytest.raises(ValueError, match="correlation_min_observations"):
         build_detailed_report([item], correlation_min_observations=1)
+
+
+
+def test_corroboration_assessment_combines_dimensions_without_claiming_causation():
+    items = [
+        observation("2026-12-26T11:00:00+00:00", source="unknown", rssi=None,
+                    technology="cellular",
+                    metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                              "cell_id": "cell-a", "rat": "GSM"}),
+        observation("2026-12-26T12:00:00+00:00", technology="cellular",
+                    metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                              "cell_id": "cell-a", "rat": "GSM"}),
+        observation("2026-12-26T12:01:10+00:00", technology="cellular",
+                    metadata={"mcc": "302", "mnc": "720", "tac": "77",
+                              "cell_id": "cell-a", "rat": "GSM"}),
+    ]
+    items[2].sensor_id = "sensor-b"
+    report = build_detailed_report(
+        items,
+        assessed_at=datetime(2026, 12, 26, 12, 1, 10, tzinfo=timezone.utc),
+    )
+    assessment = report["corroboration_assessment"]
+    assert assessment["assessment_scope"] == "report_level_only"
+    assert assessment["cellular_finding_count"] >= 1
+    assert assessment["cellular_rule_evidence_count"] >= 1
+    assert assessment["data_quality_condition_count"] >= 1
+    assert assessment["persistent_group_count"] == 1
+    assert assessment["groups_with_multiple_sensor_labels"] == 1
+    assert "does not join" in assessment["interpretation"]
+    assert "not verified independent receivers" in " ".join(assessment["limitations"])
+
+
+def test_corroboration_assessment_handles_clean_empty_report():
+    report = build_detailed_report(
+        [],
+        assessed_at=datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc),
+    )
+    assessment = report["corroboration_assessment"]
+    assert assessment["cellular_finding_count"] == 0
+    assert assessment["cellular_rule_evidence_count"] == 0
+    assert assessment["data_quality_condition_count"] == 0
+    assert assessment["timeline_condition_count"] == 0
+    assert assessment["persistent_group_count"] == 0

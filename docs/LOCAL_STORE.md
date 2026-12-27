@@ -169,3 +169,20 @@ Distinct sensor labels are not verified independent receivers. Shared feeds,
 duplicated captures, handovers, scanner errors, and ordinary network operation
 can all produce repeated observations. Persistence and cross-sensor presence
 are investigative context only, not evidence that a cell is fake or malicious.
+
+
+
+## Report-level corroboration assessment
+
+Detailed reports include `corroboration_assessment`, a report-level summary
+that places cellular finding counts and rule-evidence counts alongside measured
+data-quality conditions, timeline conditions, and repeated-identity persistence
+groups. It also counts groups with more than one distinct sensor label.
+
+This is deliberately a side-by-side assessment, not a causal join: exported
+cell identities are redacted, and the report does not claim that a timeline or
+quality condition belongs to a particular cell finding. It does not calculate
+a combined risk score. Persistence is repeated scanner-reported identity, not
+proof of authenticity; distinct sensor labels are not verified independent
+receivers. Cellular rule confidence remains low, and data-quality/timeline
+conditions describe the capture rather than malicious intent.

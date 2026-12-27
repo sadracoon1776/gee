@@ -271,7 +271,7 @@ def _cross_observation_correlation(
     if persistent_after_seconds < 0:
         raise ValueError("persistent_after_seconds must be non-negative")
     if persistent_min_observations < 2:
-        raise ValueError("persistent_min_observations must be at least 2")
+        raise ValueError("correlation_min_observations must be at least 2")
 
     groups: dict[tuple[str, str, str, str], list[Observation]] = defaultdict(list)
     skipped = 0
@@ -347,6 +347,54 @@ def _cross_observation_correlation(
     }
 
 
+def _corroboration_assessment(
+    cellular_findings: list[dict[str, Any]],
+    evidence: dict[str, Any],
+    correlation: dict[str, Any],
+) -> dict[str, Any]:
+    """Summarize report-level evidence dimensions without implying causation."""
+    cellular_rule_evidence_count = sum(
+        len(finding.get("evidence", [])) for finding in cellular_findings
+    )
+    data_quality_count = sum(
+        item["observed_count"] for item in evidence["findings"]
+        if item["category"] in {"freshness", "timestamp", "completeness"}
+    )
+    timeline_count = sum(
+        item["observed_count"] for item in evidence["findings"]
+        if item["category"] == "temporal"
+    )
+    groups = correlation["groups"]
+    persistent = sum(group["persistence"] == "persistent" for group in groups)
+    multiple_sensor_labels = sum(
+        group["distinct_sensor_label_count"] > 1 for group in groups
+    )
+    return {
+        "assessment_scope": "report_level_only",
+        "cellular_finding_count": len(cellular_findings),
+        "cellular_rule_evidence_count": cellular_rule_evidence_count,
+        "data_quality_condition_count": data_quality_count,
+        "timeline_condition_count": timeline_count,
+        "cellular_identity_group_count": correlation["group_count"],
+        "persistent_group_count": persistent,
+        "transient_or_insufficient_history_group_count": len(groups) - persistent,
+        "groups_with_multiple_sensor_labels": multiple_sensor_labels,
+        "interpretation": (
+            "This section places cellular rule findings, data quality, timeline "
+            "conditions, and repeated-identity observations side by side. It does "
+            "not join these dimensions to individual cellular findings, establish "
+            "independent receivers, or calculate a combined risk score."
+        ),
+        "limitations": [
+            "Data quality and timeline conditions describe the capture, not emitter intent.",
+            "Persistence describes repeated scanner-reported identity, not authenticity.",
+            "Distinct sensor labels are not verified independent receivers.",
+            "Report-level counts are not causal links to individual cellular findings.",
+            "Cellular rule confidence remains low because inputs are scanner-supplied metadata.",
+        ],
+    }
+
+
 def build_detailed_report(
     observations: list[Observation],
     *,
@@ -378,7 +426,7 @@ def build_detailed_report(
     for item in observations:
         metadata_fields.update(str(key) for key in item.metadata)
 
-    report["report_version"] = 6
+    report["report_version"] = 7
     report["generated_at"] = datetime.now(timezone.utc).isoformat()
     quality_assessment = _data_quality_assessment(
         observations,
@@ -396,6 +444,11 @@ def build_detailed_report(
         observations,
         persistent_after_seconds=correlation_persistent_after_seconds,
         persistent_min_observations=correlation_min_observations,
+    )
+    report["corroboration_assessment"] = _corroboration_assessment(
+        report.get("cellular_findings", []),
+        report["evidence_assessment"],
+        report["summary"]["cross_observation_correlation"],
     )
 
     report["summary"].update({
