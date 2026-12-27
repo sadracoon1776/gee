@@ -119,7 +119,7 @@ def test_analyze_cli_writes_self_contained_html_report(tmp_path, capsys):
     source.write_text(
         '{"timestamp":"2026-12-26T12:00:00Z","sensor_id":"private-sensor",'
         '"source_id":"private-source","technology":"cellular","rssi_dbm":-60,'
-        '"metadata":{"mcc":"302","mnc":"720","tac":"77","cell_id":"secret-cell"}}\\n',
+        '"metadata":{"mcc":"302","mnc":"720","tac":"77","cell_id":"secret-cell"}}\n',
         encoding="utf-8",
     )
     assert main(["analyze", str(source), "--html-out", str(output)]) == 0
