@@ -182,6 +182,83 @@ def _temporal_consistency_assessment(
     }
 
 
+
+def _evidence_assessment(
+    quality: dict[str, Any],
+    temporal: dict[str, Any],
+) -> dict[str, Any]:
+    """Turn measured quality counters into traceable, non-risk evidence items."""
+    findings: list[dict[str, Any]] = []
+
+    def add(rule_id: str, category: str, metric: str, value: int, *,
+            confidence: str = "high", threshold: Any = None,
+            explanation: str) -> None:
+        if value <= 0:
+            return
+        item: dict[str, Any] = {
+            "rule_id": rule_id,
+            "category": category,
+            "metric": metric,
+            "observed_count": value,
+            "confidence": confidence,
+            "explanation": explanation,
+        }
+        if threshold is not None:
+            item["threshold"] = threshold
+        findings.append(item)
+
+    quality_rules = (
+        ("DATA-STALE-001", "freshness", "stale_observations",
+         "Records exceed the configured age threshold at assessment time."),
+        ("DATA-FUTURE-001", "timestamp", "future_dated_observations",
+         "Capture timestamps occur after the report assessment time."),
+        ("DATA-SIGNAL-001", "completeness", "observations_with_missing_rssi",
+         "Signal measurements are absent."),
+        ("DATA-SOURCE-001", "completeness", "observations_with_missing_source_id",
+         "Source labels are absent or unknown."),
+        ("DATA-SENSOR-001", "completeness", "observations_with_missing_sensor_id",
+         "Sensor labels are absent or unknown."),
+        ("DATA-LOCATION-001", "completeness", "observations_with_partial_location",
+         "Only one coordinate component is present."),
+    )
+    for rule, category, metric, explanation in quality_rules:
+        threshold = (
+            {"stale_after_seconds": quality["stale_after_seconds"]}
+            if rule == "DATA-STALE-001" else None
+        )
+        add(rule, category, metric, quality[metric], threshold=threshold,
+            explanation=explanation)
+
+    temporal_rules = (
+        ("TIME-DUPLICATE-001", "duplicate_capture_timestamps",
+         "Repeated timestamps occur within the same sensor/source stream.", None, "high"),
+        ("TIME-ORDER-001", "out_of_order_transitions",
+         "Adjacent records in the supplied sequence move backwards in time.", None, "high"),
+        ("TIME-GAP-001", "sampling_gaps",
+         "Sorted adjacent samples in a stream exceed the configured gap threshold.",
+         {"gap_threshold_seconds": temporal["gap_threshold_seconds"]}, "high"),
+        ("TIME-CADENCE-001", "irregular_intervals",
+         "Intervals differ materially from their stream median; this heuristic requires at least three intervals per stream.",
+         None, "moderate"),
+    )
+    for rule, metric, explanation, threshold, confidence in temporal_rules:
+        add(rule, "temporal", metric, temporal[metric], threshold=threshold,
+            confidence=confidence, explanation=explanation)
+
+    return {
+        "model": "rule-based evidence summary",
+        "finding_count": len(findings),
+        "findings": findings,
+        "confidence_guide": {
+            "high": "The stated data condition is directly counted from supplied records; it is not confidence in malicious intent.",
+            "moderate": "The condition uses a cadence heuristic and may reflect ordinary scanner or operating-system behavior.",
+        },
+        "scope_note": (
+            "Evidence items explain data quality and timeline conditions only. "
+            "They do not establish a fake cell, malicious operator, or security incident."
+        ),
+    }
+
 def build_detailed_report(
     observations: list[Observation],
     *,
@@ -211,7 +288,7 @@ def build_detailed_report(
     for item in observations:
         metadata_fields.update(str(key) for key in item.metadata)
 
-    report["report_version"] = 4
+    report["report_version"] = 5
     report["generated_at"] = datetime.now(timezone.utc).isoformat()
     quality_assessment = _data_quality_assessment(
         observations,
@@ -222,6 +299,10 @@ def build_detailed_report(
         observations,
         gap_threshold_seconds=gap_threshold_seconds,
     )
+    report["evidence_assessment"] = _evidence_assessment(
+        quality_assessment, temporal_assessment
+    )
+
     report["summary"].update({
         "time_range_start": timestamps[0].isoformat() if timestamps else None,
         "time_range_end": timestamps[-1].isoformat() if timestamps else None,

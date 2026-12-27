@@ -22,7 +22,7 @@ def test_report_adds_time_series_and_quality_metrics():
     ]
     report = build_detailed_report(items)
 
-    assert report["report_version"] == 4
+    assert report["report_version"] == 5
     assert report["summary"]["observation_count"] == 2
     assert report["summary"]["duration_seconds"] == 2.0
     assert report["summary"]["average_observations_per_second"] == 1.0
@@ -173,3 +173,37 @@ def test_temporal_assessment_rejects_nonpositive_gap_threshold():
     item = observation("2026-12-26T12:00:00+00:00")
     with pytest.raises(ValueError, match="gap_threshold_seconds"):
         build_detailed_report([item], gap_threshold_seconds=0)
+
+
+def test_evidence_assessment_explains_measured_conditions_with_rule_ids():
+    items = [
+        observation("2026-12-26T11:00:00+00:00", source="unknown", rssi=None),
+        observation("2026-12-26T12:00:00+00:00"),
+        observation("2026-12-26T12:00:10+00:00"),
+        observation("2026-12-26T12:00:10+00:00"),
+        observation("2026-12-26T12:02:00+00:00"),
+    ]
+    report = build_detailed_report(
+        items,
+        assessed_at=datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc),
+    )
+    evidence = report["evidence_assessment"]
+    by_rule = {item["rule_id"]: item for item in evidence["findings"]}
+
+    assert evidence["model"] == "rule-based evidence summary"
+    assert by_rule["DATA-STALE-001"]["observed_count"] == 1
+    assert by_rule["DATA-SIGNAL-001"]["observed_count"] == 1
+    assert by_rule["TIME-DUPLICATE-001"]["observed_count"] == 1
+    assert by_rule["TIME-GAP-001"]["threshold"] == {"gap_threshold_seconds": 60}
+    assert by_rule["TIME-CADENCE-001"]["confidence"] == "moderate"
+    assert "do not establish" in evidence["scope_note"]
+
+
+def test_evidence_assessment_omits_zero_count_findings():
+    item = observation("2026-12-26T12:00:00+00:00")
+    evidence = build_detailed_report(
+        [item],
+        assessed_at=datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc),
+    )["evidence_assessment"]
+    assert evidence["finding_count"] == 0
+    assert evidence["findings"] == []

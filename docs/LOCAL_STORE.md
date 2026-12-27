@@ -131,3 +131,16 @@ Confidence is intentionally capped at **low** for these metadata-only rules.
 A larger score means more configured indicators were present; it does not
 mean the system has established malicious intent. Validate the scanner adapter,
 compare with trusted operator information, and seek independent corroboration.
+
+
+## Traceable data-quality and timeline evidence
+
+Detailed reports include an `evidence_assessment` section. Each non-zero
+quality or temporal condition has a stable rule ID, category, measured count,
+plain-language explanation, and relevant configured threshold. Zero-count
+conditions are omitted. Confidence labels describe how directly the data
+condition is measured: `high` means a direct count of supplied records,
+while `moderate` marks the cadence-variation heuristic. These labels are
+**not** confidence that a cell is fake or that an incident occurred. The
+section's scope note states this limitation explicitly. The evidence summary
+does not modify observations or expose raw sensor/source identifiers.
