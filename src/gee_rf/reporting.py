@@ -38,14 +38,14 @@ def _is_sensitive_key(key: str) -> bool:
 _FREE_TEXT_PATTERNS = (
     # Explicitly labelled identifiers embedded in otherwise ordinary strings.
     re.compile(
-        r"(?i)\\b(?:imsi|imei|tmsi|meid|iccid|msisdn|subscriber(?:_id)?|"
+        r"(?i)\b(?:imsi|imei|tmsi|meid|iccid|msisdn|subscriber(?:_id)?|"
         r"phone(?:_number)?|cell(?:_id|identity)?|eci|nci|tac|lac|mcc|mnc|"
-        r"ssid|bssid|mac(?:_address)?|ip(?:v[46])?)\\s*[:=]\\s*['\\"]?[\\w:.+/-]+"
+        r"ssid|bssid|mac(?:_address)?|ip(?:v[46])?)\s*[:=]\s*['\"]?[\w:.+/-]+"
     ),
-    re.compile(r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"),
-    re.compile(r"(?i)\\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\\b"),
-    re.compile(r"(?<![\\w.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\w.])"),
-    re.compile(r"(?<!\\w)(?:\\+?\\d[\\d(). -]{7,}\\d)(?!\\w)"),
+    re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"),
+    re.compile(r"(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b"),
+    re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])"),
+    re.compile(r"(?<!\w)(?:\+?\d[\d(). -]{7,}\d)(?!\w)"),
 )
 
 
