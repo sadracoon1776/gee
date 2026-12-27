@@ -13,12 +13,12 @@ from .reporting import build_detailed_report, render_html_report, validate_detai
 from .store import ObservationStore
 
 
-def load_jsonl(path: str):
-    """Load a JSONL file (or stdin) into memory for cross-record analysis."""
+def load_jsonl(path: str, *, max_records: int = 100_000):
+    """Load a bounded JSONL file (or stdin) for cross-record analysis."""
     if path == "-":
-        return list(iter_jsonl(sys.stdin))
+        return list(iter_jsonl(sys.stdin, max_records=max_records))
     with Path(path).open("r", encoding="utf-8") as source:
-        return list(iter_jsonl(source))
+        return list(iter_jsonl(source, max_records=max_records))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -40,6 +40,9 @@ def main(argv: list[str] | None = None) -> int:
     ingest.add_argument(
         "--format", choices=("jsonl", "android-csv"), default="jsonl",
         help="input format (android-csv imports Cellular Guardian scan history)",
+    )
+    ingest.add_argument("--max-records", type=int, default=100_000,
+        help="maximum JSONL observations to import (default: 100000)",
     )
 
     summarize = sub.add_parser(
@@ -82,7 +85,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "ingest":
-            iterator = iter_android_csv if args.format == "android-csv" else iter_jsonl
+            if args.max_records < 1:
+                raise ValueError("max_records must be a positive integer")
+            iterator = iter_android_csv if args.format == "android-csv" else (
+                lambda source: iter_jsonl(source, max_records=args.max_records)
+            )
             if args.input == "-":
                 inserted_source = iterator(sys.stdin)
                 with ObservationStore(args.db) as store:
@@ -102,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         report = build_detailed_report(
-            load_jsonl(args.input), timeline_limit=args.timeline_limit
+            load_jsonl(args.input, max_records=args.max_records), timeline_limit=args.timeline_limit
         )
         validation_issues = validate_detailed_report(report)
         if validation_issues:

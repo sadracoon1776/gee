@@ -11,21 +11,93 @@ import hashlib
 import json
 from collections.abc import Iterable, Iterator
 from datetime import datetime
+from math import isfinite
+from typing import Any
 
 from .analyzer import Observation
 
+DEFAULT_MAX_JSONL_LINE_BYTES = 1_048_576
+DEFAULT_MAX_JSON_DEPTH = 16
+DEFAULT_MAX_JSON_NODES = 10_000
+DEFAULT_MAX_JSON_STRING_BYTES = 16_384
+DEFAULT_MAX_JSONL_RECORDS = 100_000
 
-def iter_jsonl(lines: Iterable[str]) -> Iterator[Observation]:
-    """Yield validated observations from a JSONL text stream."""
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"non-finite JSON number is not allowed: {value}")
+
+
+def _validate_json_limits(
+    value: Any,
+    *,
+    max_depth: int,
+    max_nodes: int,
+    max_string_bytes: int,
+) -> None:
+    """Bound parsed JSON complexity before constructing an Observation."""
+    stack = [(value, 0)]
+    nodes = 0
+    while stack:
+        current, depth = stack.pop()
+        nodes += 1
+        if nodes > max_nodes:
+            raise ValueError(f"JSON value exceeds maximum node count ({max_nodes})")
+        if depth > max_depth:
+            raise ValueError(f"JSON value exceeds maximum nesting depth ({max_depth})")
+        if isinstance(current, dict):
+            for key, child in current.items():
+                if len(key.encode("utf-8")) > max_string_bytes:
+                    raise ValueError(f"JSON object key exceeds maximum length ({max_string_bytes} bytes)")
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            stack.extend((child, depth + 1) for child in current)
+        elif isinstance(current, str):
+            if len(current.encode("utf-8")) > max_string_bytes:
+                raise ValueError(f"JSON string exceeds maximum length ({max_string_bytes} bytes)")
+        elif isinstance(current, float) and not isfinite(current):
+            raise ValueError("JSON numbers must be finite")
+
+
+def iter_jsonl(
+    lines: Iterable[str],
+    *,
+    max_line_bytes: int = DEFAULT_MAX_JSONL_LINE_BYTES,
+    max_depth: int = DEFAULT_MAX_JSON_DEPTH,
+    max_nodes: int = DEFAULT_MAX_JSON_NODES,
+    max_string_bytes: int = DEFAULT_MAX_JSON_STRING_BYTES,
+    max_records: int = DEFAULT_MAX_JSONL_RECORDS,
+) -> Iterator[Observation]:
+    """Yield validated observations with explicit input-complexity limits."""
+    limits = {
+        "max_line_bytes": max_line_bytes,
+        "max_depth": max_depth,
+        "max_nodes": max_nodes,
+        "max_string_bytes": max_string_bytes,
+        "max_records": max_records,
+    }
+    for name, value in limits.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{name} must be a positive integer")
+
+    record_count = 0
     for line_number, line in enumerate(lines, start=1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         try:
-            raw = json.loads(line)
+            if len(line.encode("utf-8")) > max_line_bytes:
+                raise ValueError(f"JSONL line exceeds maximum size ({max_line_bytes} bytes)")
+            record_count += 1
+            if record_count > max_records:
+                raise ValueError(f"JSONL input exceeds maximum record count ({max_records})")
+            raw = json.loads(line, parse_constant=_reject_json_constant)
             if not isinstance(raw, dict):
                 raise ValueError("each JSONL line must be an object")
+            _validate_json_limits(
+                raw, max_depth=max_depth, max_nodes=max_nodes,
+                max_string_bytes=max_string_bytes,
+            )
             yield Observation.from_dict(raw)
-        except (json.JSONDecodeError, ValueError) as exc:
+        except (json.JSONDecodeError, ValueError, RecursionError, OverflowError) as exc:
             raise ValueError(f"line {line_number}: {exc}") from exc
 
 
@@ -89,8 +161,6 @@ def iter_android_csv(lines: Iterable[str]) -> Iterator[Observation]:
             if signal_value and signal_value.lower() != "unavailable":
                 metadata["signal_value_dbm"] = signal_value
 
-            # Old app versions mislabeled every RAT's getDbm() as RSSI. Recover
-            # RSSI only for GSM; retain other values as typed measurements.
             is_rssi = radio_upper == "GSM" or measurement_type.upper() == "RSSI"
             signal = signal_value if is_rssi and signal_value.lower() != "unavailable" else None
 
@@ -101,8 +171,6 @@ def iter_android_csv(lines: Iterable[str]) -> Iterator[Observation]:
             if scan_source:
                 metadata["scan_source"] = scan_source
 
-            # The raw cell identity is not exported as a persistent source ID.
-            # A stable per-row pseudonym is generated from the CSV row number.
             identity_parts = [part for part in (plmn, cell_id, area) if part and part.lower() != "unavailable"]
             identity = ":".join(identity_parts)
             digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12] if identity else str(line_number)

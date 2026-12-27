@@ -95,3 +95,43 @@ def test_android_csv_accepts_utf8_bom_and_rejects_duplicate_headers():
     duplicate = ANDROID_HEADER.rstrip("\n") + ",radio_type\n"
     with pytest.raises(ValueError, match="duplicate column"):
         list(iter_android_csv(StringIO(duplicate)))
+
+
+def test_jsonl_rejects_oversized_line():
+    with pytest.raises(ValueError, match="maximum size"):
+        list(iter_jsonl(['{"timestamp":"' + "x" * 100 + '"}'], max_line_bytes=64))
+
+
+def test_jsonl_rejects_excessive_nesting_before_observation_creation():
+    nested = '{"timestamp":"2026-12-26T12:00:00Z","metadata":' + "[" * 20 + "0" + "]" * 20 + "}"
+    with pytest.raises(ValueError, match="nesting depth"):
+        list(iter_jsonl([nested], max_depth=8))
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999"])
+def test_jsonl_rejects_non_finite_numbers(number):
+    line = '{"timestamp":"2026-12-26T12:00:00Z","rssi_dbm":' + number + "}"
+    with pytest.raises(ValueError, match="finite"):
+        list(iter_jsonl([line]))
+
+
+def test_jsonl_rejects_excessive_node_and_string_counts():
+    line = '{"timestamp":"2026-12-26T12:00:00Z","metadata":{"a":[1,2,3]}}'
+    with pytest.raises(ValueError, match="node count"):
+        list(iter_jsonl([line], max_nodes=5))
+    with pytest.raises(ValueError, match="string exceeds"):
+        list(iter_jsonl([line], max_string_bytes=8))
+
+
+def test_jsonl_rejects_excessive_record_count():
+    lines = [
+        '{"timestamp":"2026-12-26T12:00:00Z"}',
+        '{"timestamp":"2026-12-26T12:00:01Z"}',
+    ]
+    with pytest.raises(ValueError, match="maximum record count"):
+        list(iter_jsonl(lines, max_records=1))
+
+
+def test_jsonl_rejects_invalid_limit_configuration():
+    with pytest.raises(ValueError, match="max_depth"):
+        list(iter_jsonl([], max_depth=0))

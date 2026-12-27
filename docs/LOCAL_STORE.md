@@ -249,3 +249,14 @@ validation error stops the command before either report file is written.
 The privacy check detects known sensitive field names and malformed pseudonym
 fields, but cannot reliably detect identifiers embedded in arbitrary free text.
 Review free-text fields before sharing reports.
+
+
+## Bounded JSONL ingestion
+
+JSONL ingestion applies conservative defaults before observations enter analysis or
+SQLite: a 1 MiB maximum line, nesting depth 16, 10,000 parsed JSON nodes, 16 KiB
+maximum string/key size, and 100,000 records. Non-finite JSON numbers (including
+overflowed exponent values) are rejected. The `gee ingest` and `gee analyze`
+commands expose `--max-records`; the iterator also accepts explicit limits for
+applications and tests. Limit violations include the source line number and abort
+the import transaction, so a partially parsed capture is not committed.

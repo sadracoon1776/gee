@@ -457,4 +457,5 @@ def test_report_sanitizes_hostile_metadata_strings_without_mutating_capture():
     assert "private-77" not in str(report)
     html = render_html_report(report)
     assert "<script>alert(1)</script>" not in html
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+    # HTML intentionally omits raw observation metadata entirely.
+    assert "alert(1)" not in html
