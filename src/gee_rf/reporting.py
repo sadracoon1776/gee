@@ -352,6 +352,8 @@ def build_detailed_report(
     assessed_at: datetime | None = None,
     stale_after_seconds: int = 300,
     gap_threshold_seconds: int = 60,
+    correlation_persistent_after_seconds: int = 60,
+    correlation_min_observations: int = 3,
 ) -> dict[str, Any]:
     """Build analysis metrics with pseudonymized IDs and redacted cell identity."""
     report = build_report(observations)
@@ -388,6 +390,11 @@ def build_detailed_report(
     )
     report["evidence_assessment"] = _evidence_assessment(
         quality_assessment, temporal_assessment
+    )
+    report["summary"]["cross_observation_correlation"] = _cross_observation_correlation(
+        observations,
+        persistent_after_seconds=correlation_persistent_after_seconds,
+        persistent_min_observations=correlation_min_observations,
     )
 
     report["summary"].update({
