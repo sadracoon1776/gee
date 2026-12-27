@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import sqlite3
 
 import pytest
 
@@ -159,3 +160,40 @@ def test_reimport_deduplication_includes_measurement_values():
     with ObservationStore(":memory:") as store:
         assert store.add_many([first, second]) == 2
         assert store.count() == 2
+
+
+def test_existing_database_is_upgraded_and_exact_reimport_is_skipped(tmp_path):
+    db_path = tmp_path / "legacy.sqlite3"
+    original = obs(0)
+    metadata_json = '{"channel":6}'
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """CREATE TABLE observations (
+                id INTEGER PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                sensor_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                technology TEXT NOT NULL,
+                rssi_dbm REAL,
+                latitude REAL,
+                longitude REAL,
+                bearing_deg REAL,
+                metadata_json TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            """INSERT INTO observations
+            (timestamp, sensor_id, source_id, technology, rssi_dbm,
+             latitude, longitude, bearing_deg, metadata_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                original.timestamp.isoformat(), original.sensor_id, original.source_id,
+                original.technology, original.rssi_dbm, original.latitude,
+                original.longitude, original.bearing_deg, metadata_json,
+            ),
+        )
+
+    with ObservationStore(db_path) as store:
+        assert store.count() == 1
+        assert store.add_many([original]) == 0
+        assert store.count() == 1
