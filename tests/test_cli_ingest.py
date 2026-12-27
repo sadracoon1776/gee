@@ -86,7 +86,7 @@ def test_ingest_cli_imports_android_csv_into_local_store(tmp_path, capsys):
 def test_analyze_cli_prints_privacy_safe_timeline_and_cellular_evidence(tmp_path, capsys):
     source = tmp_path / "capture.jsonl"
     source.write_text(
-        '{"timestamp":"2026-12-26T12:00:00Z","sensor_id":"private-sensor",'
+        '{"timestamp":"2026-12-26T12:00:01Z","sensor_id":"private-sensor",'
         '"source_id":"private-source","technology":"cellular","rssi_dbm":-40,'
         '"metadata":{"rat":"GSM","encryption":"NONE","mcc":"302",'
         '"mnc":"720","tac":"77","cell_id":"secret-cell"}}\n'

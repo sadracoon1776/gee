@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import secrets
+import string
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from statistics import median
@@ -19,6 +20,12 @@ _SENSITIVE_KEY_PARTS = (
     "cell_id", "cellidentity", "mcc", "mnc", "tac", "lac",
     "current_cell", "current_network", "previous_networks",
 )
+
+
+def _report_pseudonym(prefix: str) -> str:
+    """Create a per-report label that cannot accidentally resemble numeric IDs."""
+    token = "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
+    return f"{prefix}-{token}"
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -486,11 +493,11 @@ def build_detailed_report(
     intervals = [(right - left).total_seconds() for left, right in zip(timestamps, timestamps[1:])]
     technology_counts = Counter(item.technology for item in observations)
     sensor_ids = {
-        value: "sensor-" + secrets.token_hex(6)
+        value: _report_pseudonym("sensor")
         for value in {item.sensor_id for item in observations}
     }
     source_ids = {
-        value: "source-" + secrets.token_hex(6)
+        value: _report_pseudonym("source")
         for value in {item.source_id for item in observations}
     }
     sensor_counts = Counter(item.sensor_id for item in observations)
