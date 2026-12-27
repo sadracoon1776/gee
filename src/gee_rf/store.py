@@ -1,6 +1,7 @@
 """Local SQLite persistence for receive-only observations."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from collections.abc import Iterable, Iterator
@@ -14,6 +15,17 @@ def _utc_iso(value: datetime) -> str:
     if value.tzinfo is None:
         raise ValueError("timestamps must include a timezone")
     return value.astimezone(timezone.utc).isoformat()
+
+
+def _dedupe_key(timestamp, sensor_id, source_id, technology, rssi_dbm,
+                latitude, longitude, bearing_deg, metadata_json):
+    """Fingerprint the complete normalized observation, not just its identity."""
+    payload = [
+        timestamp, sensor_id, source_id, technology, rssi_dbm,
+        latitude, longitude, bearing_deg, json.loads(metadata_json),
+    ]
+    canonical = json.dumps(payload, separators=(",", ":"), sort_keys=True, allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 class ObservationStore:
@@ -44,7 +56,8 @@ class ObservationStore:
                 latitude REAL,
                 longitude REAL,
                 bearing_deg REAL,
-                metadata_json TEXT NOT NULL
+                metadata_json TEXT NOT NULL,
+                dedupe_key TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_observations_timestamp
                 ON observations(timestamp);
@@ -53,6 +66,33 @@ class ObservationStore:
             CREATE INDEX IF NOT EXISTS idx_observations_sensor_source_timestamp
                 ON observations(sensor_id, source_id, timestamp);
         """)
+        columns = {
+            row["name"]
+            for row in self._connection.execute("PRAGMA table_info(observations)")
+        }
+        if "dedupe_key" not in columns:
+            self._connection.execute("ALTER TABLE observations ADD COLUMN dedupe_key TEXT")
+
+        # Backfill old databases once; keep historical rows and use a non-unique index.
+        missing_keys = self._connection.execute(
+            "SELECT id, timestamp, sensor_id, source_id, technology, rssi_dbm, "
+            "latitude, longitude, bearing_deg, metadata_json "
+            "FROM observations WHERE dedupe_key IS NULL"
+        ).fetchall()
+        for row in missing_keys:
+            key = _dedupe_key(
+                row["timestamp"], row["sensor_id"], row["source_id"],
+                row["technology"], row["rssi_dbm"], row["latitude"],
+                row["longitude"], row["bearing_deg"], row["metadata_json"],
+            )
+            self._connection.execute(
+                "UPDATE observations SET dedupe_key = ? WHERE id = ?",
+                (key, row["id"]),
+            )
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_observations_dedupe_key "
+            "ON observations(dedupe_key)"
+        )
         self._connection.commit()
 
     def close(self) -> None:
@@ -65,25 +105,37 @@ class ObservationStore:
         self.close()
 
     def add_many(self, observations: Iterable[Observation]) -> int:
-        """Append an iterable in one transaction; consume it without listifying."""
-        count = 0
+        """Append only new exact observations in one atomic transaction.
+
+        The fingerprint includes timestamp, sensor/source labels, technology,
+        measurements, coordinates, bearing, and canonical metadata. Re-importing
+        the same capture is idempotent; distinct timestamps remain distinct.
+        """
+        inserted = 0
         with self._connection:
             for item in observations:
-                self._connection.execute(
+                timestamp = _utc_iso(item.timestamp)
+                metadata_json = json.dumps(
+                    item.metadata, separators=(",", ":"), sort_keys=True, allow_nan=False
+                )
+                values = (
+                    timestamp, item.sensor_id, item.source_id, item.technology,
+                    item.rssi_dbm, item.latitude, item.longitude, item.bearing_deg,
+                    metadata_json,
+                )
+                key = _dedupe_key(*values)
+                cursor = self._connection.execute(
                     """INSERT INTO observations
                     (timestamp, sensor_id, source_id, technology, rssi_dbm,
-                     latitude, longitude, bearing_deg, metadata_json)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        _utc_iso(item.timestamp),
-                        item.sensor_id, item.source_id, item.technology,
-                        item.rssi_dbm, item.latitude, item.longitude,
-                        item.bearing_deg,
-                        json.dumps(item.metadata, separators=(",", ":"), sort_keys=True),
-                    ),
+                     latitude, longitude, bearing_deg, metadata_json, dedupe_key)
+                    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM observations WHERE dedupe_key = ?
+                    )""",
+                    (*values, key, key),
                 )
-                count += 1
-        return count
+                inserted += cursor.rowcount
+        return inserted
 
     def iter_observations(
         self,
